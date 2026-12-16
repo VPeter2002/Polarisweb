@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#5AA64B"/>
+  <circle cx="256" cy="268" r="196" fill="#FFF8EE"/>
+  <g transform="translate(66,132) scale(2.78)">
+    <ellipse cx="72" cy="103" rx="44" ry="6" fill="#000" opacity="0.07"/>
+    <ellipse cx="48" cy="98" rx="10" ry="5" fill="#A47F58"/>
+    <ellipse cx="96" cy="98" rx="10" ry="5" fill="#A47F58"/>
+    <path fill="#8A6A4C" d="M24.0,70.0 L9.9,64.4 L25.9,61.5 L14.8,53.5 L31.3,53.8 L24.1,44.1 L39.9,47.3 L37.2,36.7 L50.9,42.7 L52.9,32.0 L63.5,40.3 L70.0,30.4 L76.5,40.3 L87.1,32.0 L89.1,42.7 L102.8,36.7 L100.1,47.3 L115.9,44.1 L108.7,53.8 L125.2,53.5 L114.1,61.5 L130.1,64.4 L116.0,70.0 Z"/>
+    <path fill="none" stroke="#6E5237" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" opacity="0.55" d="M33.0,67.5 L38.5,60.0 L44.0,67.5 M45.0,57.0 L50.5,49.5 L56.0,57.0 M64.5,53.0 L70.0,45.5 L75.5,53.0 M84.0,57.0 L89.5,49.5 L95.0,57.0 M96.0,67.5 L101.5,60.0 L107.0,67.5 M44.1,68.9 L49.6,61.4 L55.1,68.9 M56.1,61.8 L61.6,54.3 L67.1,61.8 M72.9,61.8 L78.4,54.3 L83.9,61.8 M84.9,68.9 L90.4,61.4 L95.9,68.9"/>
+    <path fill="#D8AE7D" d="M24,70 A46,30 0 0 0 116,70 Z"/>
+    <path fill="#F2DDC0" d="M34,66 C20,65 5,73 5,81 C5,88 16,92 29,90 C41,88 47,81 45,73 C44,69 40,66 34,66 Z"/>
+    <ellipse cx="8" cy="80" rx="5.2" ry="4.2" fill="#3A2E26"/>
+    <ellipse cx="31" cy="85" rx="5" ry="3" fill="#E79A86" opacity="0.55"/>
+    <path fill="none" stroke="#3A2E26" stroke-width="3" stroke-linecap="round" d="M27 76 q4 -6 8 0"/>
+    <path fill="none" stroke="#3A2E26" stroke-width="2.6" stroke-linecap="round" d="M15 84 q7 8 14 1 q-7 3 -14 -1"/>
+  </g>
+</svg>

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="hu" class="no-js">
+<head>
+  <meta name="robots" content="noindex, nofollow">
+<meta charset="UTF-8">
+<title>Sünapló</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Sünapló: kalóriaalapú ételnapló Bogánccsal, a sünivel. Napi cél, sorozat, küldetések és statisztika, magyar ételekkel.">
+<meta name="theme-color" content="#FFF8EE">
+<script>document.documentElement.className=document.documentElement.className.replace("no-js","js")</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+<link rel="manifest" href="/demok/sunaplo/manifest.json">
+<link rel="icon" type="image/png" sizes="32x32" href="/demok/sunaplo/img/icon-32.png">
+<link rel="apple-touch-icon" href="/demok/sunaplo/img/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Sünapló">
+<link rel="stylesheet" href="/demok/sunaplo/css/style.css">
+</head>
+<body>
+
+<div class="app">
+
+  <!-- ===== TOP BAR ===== -->
+  <header class="topbar">
+    <div class="tb-level">
+      <span class="lvl-badge" id="lvlBadge">1</span>
+      <div class="xp-track" aria-label="Tapasztalati pontok">
+        <div class="xp-fill" id="xpFill"></div>
+      </div>
+      <span class="xp-text" id="xpText">0 / 100 XP</span>
+    </div>
+    <div class="tb-streak" id="streakChip">
+      <svg viewBox="0 0 24 24" class="ico-leaf" aria-hidden="true"><path d="M13.5 1s.7 2.6.7 4.8c0 2-1.3 3.7-3.4 3.7-2 0-3.6-1.7-3.6-3.7v-.4C5.2 7.5 4 10.6 4 14c0 4.4 3.6 8 8 8s8-3.6 8-8c0-5.4-2.6-10.2-6.5-13zm-1.8 18c-1.8 0-3.2-1.4-3.2-3.1 0-1.6 1-2.8 2.8-3.1 1.8-.4 3.6-1.2 4.6-2.6.4 1.3.6 2.6.6 4 0 2.7-2.1 4.8-4.8 4.8z"/></svg>
+      <span id="streakNum">0</span>
+    </div>
+  </header>
+
+  <main id="main">
+
+    <!-- ===== MA ===== -->
+    <section class="screen" id="screen-ma">
+
+      <div class="ring-block">
+        <svg class="ring" viewBox="0 0 200 200" aria-hidden="true">
+          <circle class="ring-track" cx="100" cy="100" r="86"/>
+          <circle class="ring-bar" id="ringBar" cx="100" cy="100" r="86"/>
+        </svg>
+        <div class="ring-center">
+          <span class="ring-num" id="kcalLeft">0</span>
+          <span class="ring-unit">kcal maradt</span>
+          <span class="ring-sub" id="kcalSub">0 / 0 elfogyasztva</span>
+        </div>
+      </div>
+
+      <div class="macros">
+        <div class="macro" data-m="p">
+          <div class="macro-top"><span class="macro-name">Fehérje</span><span class="macro-val" id="mPval">0 g</span></div>
+          <div class="macro-track"><div class="macro-fill" id="mPbar"></div></div>
+        </div>
+        <div class="macro" data-m="c">
+          <div class="macro-top"><span class="macro-name">Szénhidrát</span><span class="macro-val" id="mCval">0 g</span></div>
+          <div class="macro-track"><div class="macro-fill" id="mCbar"></div></div>
+        </div>
+        <div class="macro" data-m="f">
+          <div class="macro-top"><span class="macro-name">Zsír</span><span class="macro-val" id="mFval">0 g</span></div>
+          <div class="macro-track"><div class="macro-fill" id="mFbar"></div></div>
+        </div>
+      </div>
+
+      <div class="suni-card" id="suniCard">
+        <div class="suni-slot" data-suni="happy"></div>
+        <div class="suni-bubble">
+          <p id="suniMsg">Szia. Bogáncs vagyok, és ma veled eszem.</p>
+        </div>
+      </div>
+
+      <h2 class="sec-label">A mai nap</h2>
+      <div class="meals" id="meals"></div>
+
+      <button class="btn3d btn-wide" id="goLogBtn" type="button">Naplózok valamit</button>
+
+    </section>
+
+    <!-- ===== NAPLÓZÁS ===== -->
+    <section class="screen" id="screen-naplo" hidden>
+
+      <div class="scan-row">
+        <button class="btn3d btn-scan" id="scanBtn" type="button">
+          <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M3 5h2v14H3zM6.5 5h1v14h-1zM9 5h2v14H9zM12.5 5h1v14h-1zM15 5h2v14h-2zM18.5 5h2.5v14h-2.5z"/></svg>
+          Vonalkód
+        </button>
+        <button class="btn3d btn-ghost" id="ownBtn" type="button">Saját étel</button>
+      </div>
+
+      <div class="search-wrap">
+        <input type="search" id="searchInput" class="search" placeholder="Keresés: rakott krumpli, túró rudi..." autocomplete="off">
+      </div>
+
+      <div class="chiprow" id="chipRow">
+        <button class="chip is-on" data-filter="all" type="button">Mind</button>
+        <button class="chip" data-filter="recent" type="button">Legutóbbi</button>
+        <button class="chip" data-filter="own" type="button">Sajátok</button>
+        <button class="chip" data-filter="barcode" type="button">Vonalkódos</button>
+      </div>
+
+      <ul class="foodlist" id="foodList"></ul>
+      <p class="empty" id="foodEmpty" hidden>Ezt még nem ismerem. Vedd fel saját ételként, és onnantól tudni fogom.</p>
+
+    </section>
+
+    <!-- ===== STAT ===== -->
+    <section class="screen" id="screen-stat" hidden>
+
+      <div class="statgrid">
+        <div class="statbox"><span class="stat-num" id="sAvg">0</span><span class="stat-lab">napi átlag kcal</span></div>
+        <div class="statbox"><span class="stat-num" id="sHit">0</span><span class="stat-lab">célon belüli nap</span></div>
+        <div class="statbox"><span class="stat-num" id="sStreak">0</span><span class="stat-lab">jelenlegi sorozat</span></div>
+        <div class="statbox"><span class="stat-num" id="sBest">0</span><span class="stat-lab">leghosszabb sorozat</span></div>
+      </div>
+
+      <h2 class="sec-label">Az elmúlt 7 nap</h2>
+      <div class="chart-card">
+        <svg class="chart" id="weekChart" viewBox="0 0 320 170" role="img" aria-label="Heti kalóriabevitel oszlopdiagram"></svg>
+        <p class="chart-note"><span class="dot dot-goal"></span> a vonal a napi célod</p>
+      </div>
+
+      <h2 class="sec-label">Makró megoszlás, 7 nap</h2>
+      <div class="chart-card split">
+        <svg class="donut" id="macroDonut" viewBox="0 0 120 120" role="img" aria-label="Makrótápanyag megoszlás"></svg>
+        <ul class="legend" id="macroLegend"></ul>
+      </div>
+
+      <h2 class="sec-label">Naplózási fegyelem</h2>
+      <div class="chart-card">
+        <div class="disc-grid" id="discGrid"></div>
+        <p class="chart-note">Minden négyzet egy nap az elmúlt öt hétből. A telt négyzet naplózott nap.</p>
+      </div>
+
+    </section>
+
+    <!-- ===== CÉLOK ===== -->
+    <section class="screen" id="screen-celok" hidden>
+
+      <div class="level-card">
+        <div class="suni-slot sm" data-suni="cheer"></div>
+        <div class="level-meta">
+          <span class="level-name" id="levelName">1. szint</span>
+          <div class="xp-track big"><div class="xp-fill" id="xpFill2"></div></div>
+          <span class="level-sub" id="levelSub">0 XP a következő szintig</span>
+        </div>
+      </div>
+
+      <h2 class="sec-label">Mai küldetések</h2>
+      <ul class="quests" id="quests"></ul>
+
+      <h2 class="sec-label">Heti kihívás</h2>
+      <div class="weekly" id="weekly">
+        <div class="weekly-top">
+          <span class="weekly-name" id="weeklyName">Naplózz öt napot a héten</span>
+          <span class="weekly-count" id="weeklyCount">0 / 5</span>
+        </div>
+        <div class="weekly-track"><div class="weekly-fill" id="weeklyFill"></div></div>
+        <p class="weekly-note">Jutalom: 150 XP és a Kitartó jelvény.</p>
+      </div>
+
+      <h2 class="sec-label">Jelvények</h2>
+      <div class="badges" id="badges"></div>
+
+    </section>
+
+    <!-- ===== PROFIL ===== -->
+    <section class="screen" id="screen-profil" hidden>
+
+      <h2 class="sec-label">Napi célok</h2>
+      <div class="form-card">
+        <label class="field">
+          <span class="field-lab">Napi kalóriacél</span>
+          <input type="number" id="goalKcal" class="inp" min="800" max="6000" step="10">
+        </label>
+        <div class="field-row">
+          <label class="field">
+            <span class="field-lab">Fehérje (g)</span>
+            <input type="number" id="goalP" class="inp" min="0" max="400">
+          </label>
+          <label class="field">
+            <span class="field-lab">Szénhidrát (g)</span>
+            <input type="number" id="goalC" class="inp" min="0" max="800">
+          </label>
+          <label class="field">
+            <span class="field-lab">Zsír (g)</span>
+            <input type="number" id="goalF" class="inp" min="0" max="300">
+          </label>
+        </div>
+        <p class="hint" id="macroHint"></p>
+        <button class="btn3d" id="saveGoals" type="button">Mentés</button>
+      </div>
+
+      <h2 class="sec-label">Emlékeztetők</h2>
+      <div class="form-card">
+        <label class="switch">
+          <input type="checkbox" id="remEve" checked>
+          <span class="switch-box"></span>
+          <span class="switch-lab">Esti emlékeztető, ha még nem naplóztam</span>
+        </label>
+        <label class="switch">
+          <input type="checkbox" id="remStreak" checked>
+          <span class="switch-box"></span>
+          <span class="switch-lab">Szóljon, ha a sorozatom veszélyben van</span>
+        </label>
+      </div>
+
+      <h2 class="sec-label">Az adatokról</h2>
+      <div class="form-card">
+        <p class="hint">Ez a változat demó adatokkal fut, a böngésző tárolójában. Az éles adatbázis az Open Food Facts magyar részhalmaza lesz vonalkódhoz, az USDA FoodData Central az alapanyagokhoz, és a saját recepttár a házi kajákhoz.</p>
+        <button class="btn3d btn-danger" id="resetBtn" type="button">Demó adatok visszaállítása</button>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- ===== TAB BAR ===== -->
+  <nav class="tabbar" id="tabbar">
+    <button class="tab is-on" data-screen="ma" type="button">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 3l9 8h-3v9h-5v-6h-2v6H6v-9H3z"/></svg>
+      <span>Ma</span>
+    </button>
+    <button class="tab" data-screen="naplo" type="button">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>
+      <span>Naplózás</span>
+    </button>
+    <button class="tab" data-screen="stat" type="button">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M4 19h16v2H4zM6 10h3v7H6zm5-5h3v12h-3zm5 8h3v4h-3z"/></svg>
+      <span>Stat</span>
+    </button>
+    <button class="tab" data-screen="celok" type="button">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 2l2.6 5.6 6.1.8-4.5 4.2 1.2 6.1L12 15.8 6.6 18.7l1.2-6.1L3.3 8.4l6.1-.8z"/></svg>
+      <span>Célok</span>
+    </button>
+    <button class="tab" data-screen="profil" type="button">
+      <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M12 12a4.5 4.5 0 100-9 4.5 4.5 0 000 9zm0 2c-4 0-8 2-8 4.5V21h16v-2.5c0-2.5-4-4.5-8-4.5z"/></svg>
+      <span>Profil</span>
+    </button>
+  </nav>
+
+</div>
+
+<!-- ===== BOTTOM SHEET ===== -->
+<div class="sheet-back" id="sheetBack" hidden></div>
+<div class="sheet" id="sheet" hidden role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+  <button class="sheet-close" id="sheetClose" type="button" aria-label="Bezárás">
+    <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M6.4 5l12.6 12.6-1.4 1.4L5 6.4z"/><path d="M19 6.4L6.4 19 5 17.6 17.6 5z"/></svg>
+  </button>
+  <div class="sheet-body" id="sheetBody"></div>
+</div>
+
+<!-- ===== TOAST ===== -->
+<div class="toast" id="toast" hidden><span id="toastText"></span></div>
+
+<!-- ===== SÜNI SABLON ===== -->
+<template id="tpl-suni">
+  <svg class="suni" viewBox="0 0 136 112" aria-hidden="true">
+    <ellipse class="s-shadow" cx="72" cy="103" rx="44" ry="6"/>
+    <ellipse class="s-foot" cx="48" cy="98" rx="10" ry="5"/>
+    <ellipse class="s-foot" cx="96" cy="98" rx="10" ry="5"/>
+    <path class="s-spikes" d="M24.0,70.0 L9.9,64.4 L25.9,61.5 L14.8,53.5 L31.3,53.8 L24.1,44.1 L39.9,47.3 L37.2,36.7 L50.9,42.7 L52.9,32.0 L63.5,40.3 L70.0,30.4 L76.5,40.3 L87.1,32.0 L89.1,42.7 L102.8,36.7 L100.1,47.3 L115.9,44.1 L108.7,53.8 L125.2,53.5 L114.1,61.5 L130.1,64.4 L116.0,70.0 Z"/>
+    <path class="s-tex" d="M33.0,67.5 L38.5,60.0 L44.0,67.5 M45.0,57.0 L50.5,49.5 L56.0,57.0 M64.5,53.0 L70.0,45.5 L75.5,53.0 M84.0,57.0 L89.5,49.5 L95.0,57.0 M96.0,67.5 L101.5,60.0 L107.0,67.5 M44.1,68.9 L49.6,61.4 L55.1,68.9 M56.1,61.8 L61.6,54.3 L67.1,61.8 M72.9,61.8 L78.4,54.3 L83.9,61.8 M84.9,68.9 L90.4,61.4 L95.9,68.9"/>
+    <path class="s-body" d="M24,70 A46,30 0 0 0 116,70 Z"/>
+    <path class="s-face" d="M34,66 C20,65 5,73 5,81 C5,88 16,92 29,90 C41,88 47,81 45,73 C44,69 40,66 34,66 Z"/>
+    <ellipse class="s-nose" cx="8" cy="80" rx="5.2" ry="4.2"/>
+    <ellipse class="s-blush" cx="31" cy="85" rx="5" ry="3"/>
+    <g class="m-happy">
+      <circle class="s-eye" cx="31" cy="75" r="3.4"/>
+      <path class="s-mouth" d="M16 86 q6 5 12 1"/>
+    </g>
+    <g class="m-cheer">
+      <path class="s-eye-l" d="M27 76 q4 -6 8 0"/>
+      <path class="s-mouth" d="M15 84 q7 8 14 1 q-7 3 -14 -1"/>
+      <path class="s-spark" d="M118 22 l2.6 5.4 5.4 2.6 -5.4 2.6 -2.6 5.4 -2.6 -5.4 -5.4 -2.6 5.4 -2.6z"/>
+      <path class="s-spark" d="M26 26 l1.8 3.8 3.8 1.8 -3.8 1.8 -1.8 3.8 -1.8 -3.8 -3.8 -1.8 3.8 -1.8z"/>
+    </g>
+    <g class="m-sleep">
+      <path class="s-eye-l" d="M27 75 q4 4 8 0"/>
+      <path class="s-mouth" d="M18 86 q5 3 9 0"/>
+      <text class="s-zzz" x="104" y="30">z z</text>
+    </g>
+    <g class="m-sad">
+      <circle class="s-eye" cx="31" cy="75" r="3.4"/>
+      <path class="s-mouth" d="M16 89 q6 -5 12 -1"/>
+    </g>
+  </svg>
+</template>
+
+<script src="/demok/sunaplo/js/data.js"></script>
+<script src="/demok/sunaplo/js/app.js"></script>
+</body>
+</html>

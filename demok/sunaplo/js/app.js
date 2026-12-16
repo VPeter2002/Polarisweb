@@ -1,0 +1,829 @@
+/* ==========================================================================
+   Sunaplo - app logic (prototype)
+   State lives in localStorage. No backend yet: the food table comes from
+   js/data.js and is demo data.
+   ========================================================================== */
+(function () {
+  'use strict';
+
+  var KEY = 'sunaplo.v1';
+  var $ = function (id) { return document.getElementById(id); };
+  var state = null;
+
+  /* ---------------- dates ---------------- */
+  function dayKey(offset) {
+    var d = new Date();
+    d.setHours(12, 0, 0, 0);
+    d.setDate(d.getDate() + (offset || 0));
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function shortDayName(offset) {
+    var names = ['V', 'H', 'K', 'Sze', 'Cs', 'P', 'Szo'];
+    var d = new Date();
+    d.setDate(d.getDate() + offset);
+    return names[d.getDay()];
+  }
+
+  /* ---------------- state ---------------- */
+  function defaultState() {
+    return {
+      goals: { kcal: 2200, p: 140, c: 250, f: 70 },
+      days: {},
+      own: [],
+      xp: 0,
+      badges: [],
+      scans: 0,
+      quests: { date: '', list: [] },
+      settings: { remEve: true, remStreak: true }
+    };
+  }
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (raw) { state = JSON.parse(raw); }
+    } catch (e) { state = null; }
+    if (!state || !state.goals) { state = defaultState(); seedDemo(); }
+    rollQuests();
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
+
+  /* Seed three weeks of plausible history so the stats screen has something
+     to show on first run. Clearly demo data, not measured. */
+  function seedDemo() {
+    var plan = [
+      // offset: how many days back, ratio: fraction of the goal reached (0 = not logged)
+      [34, 0.91], [33, 0], [32, 0.97], [31, 1.07], [30, 0.84], [29, 0.99], [28, 0],
+      [27, 1.03], [26, 0.93], [25, 0.88], [24, 1.11], [23, 0.96], [22, 0], [21, 1.02],
+      [20, 0.94], [19, 1.06], [18, 0], [17, 0.87], [16, 1.13], [15, 0.92], [14, 0.99],
+      [13, 0], [12, 1.04], [11, 0.9], [10, 1.17], [9, 0.96], [8, 0.85], [7, 1.08],
+      [6, 0.93], [5, 1.0], [4, 0.88], [3, 1.1], [2, 0.95], [1, 0.98]
+    ];
+    var pick = ['f01', 'f03', 'f20', 'f21', 'f23', 'f28', 'f40', 'f44', 'f47', 'f05', 'f12', 'f43', 'f09', 'f29', 'f30', 'f48'];
+    plan.forEach(function (row) {
+      var key = dayKey(-row[0]);
+      if (row[1] === 0) { return; }
+      var target = state.goals.kcal * row[1];
+      var day = { entries: [] };
+      var meals = ['reggeli', 'tizorai', 'ebed', 'uzsonna', 'vacsora'];
+      var sum = 0, i = 0;
+      while (sum < target - 90 && i < 9) {
+        var food = foodById(pick[(row[0] * 5 + i * 3) % pick.length]);
+        var base = food.serving ? food.serving.g : 150;
+        // vary the portion a little so the chart does not repeat the same totals
+        var grams = Math.round(base * (0.8 + ((row[0] * 7 + i * 13) % 9) / 20));
+        var e = makeEntry(food, grams, meals[i % meals.length]);
+        day.entries.push(e);
+        sum += e.kcal;
+        i++;
+      }
+      state.days[key] = day;
+    });
+    // today: breakfast only, so there is something left to do
+    var t = { entries: [] };
+    t.entries.push(makeEntry(foodById('f44'), 80, 'reggeli'));
+    t.entries.push(makeEntry(foodById('f47'), 40, 'reggeli'));
+    t.entries.push(makeEntry(foodById('f60'), 150, 'reggeli'));
+    state.days[dayKey(0)] = t;
+    state.xp = 340;
+    state.badges = ['b1', 'b2'];
+    state.scans = 3;
+    save();
+  }
+
+  /* ---------------- food helpers ---------------- */
+  function allFoods() { return FOODS.concat(state.own); }
+  function foodById(id) {
+    var list = allFoods();
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { return list[i]; } }
+    return null;
+  }
+  function round1(n) { return Math.round(n * 10) / 10; }
+
+  function makeEntry(food, grams, meal) {
+    var k = grams / 100;
+    return {
+      eid: 'e' + Math.random().toString(36).slice(2, 9),
+      foodId: food.id,
+      name: food.name,
+      grams: grams,
+      meal: meal,
+      kcal: Math.round(food.kcal * k),
+      p: round1(food.p * k),
+      c: round1(food.c * k),
+      f: round1(food.f * k)
+    };
+  }
+
+  function dayTotals(key) {
+    var d = state.days[key];
+    var t = { kcal: 0, p: 0, c: 0, f: 0, count: 0 };
+    if (!d) { return t; }
+    d.entries.forEach(function (e) {
+      t.kcal += e.kcal; t.p += e.p; t.c += e.c; t.f += e.f; t.count++;
+    });
+    t.p = Math.round(t.p); t.c = Math.round(t.c); t.f = Math.round(t.f);
+    return t;
+  }
+
+  /* A day counts as "on target" only if it was really logged (at least 70% of
+     the goal) AND stayed inside it. Without the lower bound a half-empty day
+     would silently count as a success. */
+  function isOnTarget(t) {
+    return t.kcal >= state.goals.kcal * 0.7 && t.kcal <= state.goals.kcal;
+  }
+
+  function streak() {
+    var n = 0;
+    // a streak may end today or yesterday (today might not be logged yet)
+    var start = dayTotals(dayKey(0)).count > 0 ? 0 : -1;
+    for (var i = start; i > -400; i--) {
+      if (dayTotals(dayKey(i)).count > 0) { n++; } else { break; }
+    }
+    return n;
+  }
+  function bestStreak() {
+    var best = 0, run = 0;
+    for (var i = -120; i <= 0; i++) {
+      if (dayTotals(dayKey(i)).count > 0) { run++; if (run > best) { best = run; } }
+      else { run = 0; }
+    }
+    return best;
+  }
+
+  /* ---------------- level / xp ---------------- */
+  function levelInfo() {
+    var cur = LEVELS[0], next = null;
+    for (var i = 0; i < LEVELS.length; i++) {
+      if (state.xp >= LEVELS[i].xp) { cur = LEVELS[i]; next = LEVELS[i + 1] || null; }
+    }
+    var span = next ? next.xp - cur.xp : 1;
+    var into = state.xp - cur.xp;
+    return {
+      level: cur, next: next,
+      pct: next ? Math.min(100, Math.round(into / span * 100)) : 100,
+      toNext: next ? next.xp - state.xp : 0
+    };
+  }
+  function addXp(n) { state.xp += n; }
+
+  /* ---------------- quests ---------------- */
+  function rollQuests() {
+    var today = dayKey(0);
+    if (state.quests.date === today && state.quests.list.length) { return; }
+    var seed = parseInt(today.replace(/-/g, ''), 10);
+    var pool = QUEST_POOL.slice();
+    var picked = [];
+    for (var i = 0; i < 3 && pool.length; i++) {
+      picked.push(pool.splice((seed + i * 7) % pool.length, 1)[0]);
+    }
+    state.quests = { date: today, list: picked.map(function (q) { return { id: q.id, paid: false }; }) };
+  }
+  function questDef(id) {
+    for (var i = 0; i < QUEST_POOL.length; i++) { if (QUEST_POOL[i].id === id) { return QUEST_POOL[i]; } }
+    return null;
+  }
+  function questProgress(def) {
+    var key = dayKey(0);
+    var day = state.days[key] || { entries: [] };
+    var t = dayTotals(key);
+    switch (def.kind) {
+      case 'mealLogged':
+        return { now: day.entries.filter(function (e) { return e.meal === def.arg; }).length ? 1 : 0, max: 1 };
+      case 'mealCount': {
+        var set = {};
+        day.entries.forEach(function (e) { set[e.meal] = 1; });
+        return { now: Object.keys(set).length, max: def.target };
+      }
+      case 'itemCount':
+        return { now: day.entries.length, max: def.target };
+      case 'withinGoal':
+        return { now: isOnTarget(t) ? 1 : 0, max: 1 };
+      case 'proteinPct':
+        return { now: Math.min(def.target, Math.round(t.p / Math.max(1, state.goals.p) * 100)), max: def.target };
+      default:
+        return { now: 0, max: 1 };
+    }
+  }
+  function settleQuests() {
+    var gained = 0;
+    state.quests.list.forEach(function (q) {
+      var def = questDef(q.id);
+      if (!def || q.paid) { return; }
+      var pr = questProgress(def);
+      if (pr.now >= pr.max) { q.paid = true; addXp(def.xp); gained += def.xp; }
+    });
+    return gained;
+  }
+
+  /* ---------------- badges ---------------- */
+  function checkBadges() {
+    var won = [];
+    var s = streak();
+    var give = function (id, cond) {
+      if (cond && state.badges.indexOf(id) === -1) { state.badges.push(id); won.push(id); }
+    };
+    var totalEntries = 0, breakfasts = 0, withinDays = 0;
+    Object.keys(state.days).forEach(function (k) {
+      var d = state.days[k];
+      totalEntries += d.entries.length;
+      if (d.entries.some(function (e) { return e.meal === 'reggeli'; })) { breakfasts++; }
+      if (isOnTarget(dayTotals(k))) { withinDays++; }
+    });
+    give('b1', totalEntries >= 1);
+    give('b2', s >= 3);
+    give('b3', s >= 7);
+    give('b4', state.scans >= 10);
+    give('b5', state.own.length >= 5);
+    give('b6', withinDays >= 5);
+    give('b7', breakfasts >= 10);
+    give('b8', s >= 30);
+    give('b9', false); // 7 days on protein goal, wired up with the real engine
+    return won;
+  }
+  function badgeDef(id) {
+    for (var i = 0; i < BADGES.length; i++) { if (BADGES[i].id === id) { return BADGES[i]; } }
+    return null;
+  }
+
+  /* ---------------- suni ---------------- */
+  function suniSvg(mood) {
+    var tpl = $('tpl-suni');
+    var node = tpl.content.firstElementChild.cloneNode(true);
+    node.classList.add('is-' + mood);
+    return node;
+  }
+  function fillSuniSlots(root) {
+    (root || document).querySelectorAll('.suni-slot').forEach(function (slot) {
+      if (slot.firstElementChild) { return; }
+      slot.appendChild(suniSvg(slot.dataset.suni || 'happy'));
+    });
+  }
+  function setSuniMood(slot, mood) {
+    slot.innerHTML = '';
+    slot.appendChild(suniSvg(mood));
+  }
+  function pickLine() {
+    var t = dayTotals(dayKey(0));
+    var g = state.goals;
+    var hour = new Date().getHours();
+    var s = streak();
+    var cond = 'default';
+    if (t.count === 0 && hour >= 18) { cond = 'noLogToday_evening'; }
+    else if (t.count === 0 && s > 1) { cond = 'streakRisk'; }
+    else if (t.count === 0) { cond = 'noLogToday'; }
+    else if (t.kcal > g.kcal) { cond = 'overGoal'; }
+    else if (s >= 7 && t.kcal > g.kcal * 0.6) { cond = 'streak7'; }
+    else if (t.kcal >= g.kcal * 0.8) { cond = 'nearGoal'; }
+    else if (t.p < g.p * 0.4 && t.kcal > g.kcal * 0.5) { cond = 'lowProtein'; }
+    var rule = SUNI_LINES.filter(function (r) { return r.when === cond; })[0] || SUNI_LINES[SUNI_LINES.length - 1];
+    var idx = new Date().getDate() % rule.text.length;
+    return { mood: rule.mood, text: rule.text[idx] };
+  }
+
+  /* ---------------- render: top bar ---------------- */
+  function renderTop() {
+    var li = levelInfo();
+    $('lvlBadge').textContent = li.level.n;
+    $('xpFill').style.width = li.pct + '%';
+    $('xpText').textContent = state.xp + ' XP';
+    var s = streak();
+    $('streakNum').textContent = s;
+    $('streakChip').classList.toggle('is-cold', s === 0);
+  }
+
+  /* ---------------- render: Ma ---------------- */
+  function renderMa() {
+    var t = dayTotals(dayKey(0));
+    var g = state.goals;
+    var left = g.kcal - t.kcal;
+    var over = left < 0;
+
+    $('kcalLeft').textContent = over ? '+' + Math.abs(left) : left;
+    $('kcalSub').textContent = t.kcal + ' / ' + g.kcal + ' elfogyasztva';
+    document.querySelector('.ring-block').classList.toggle('is-over', over);
+    document.querySelector('.ring-unit').textContent = over ? 'kcal a célon felül' : 'kcal maradt';
+
+    var circ = 2 * Math.PI * 86;
+    var pct = Math.max(0, Math.min(1, t.kcal / g.kcal));
+    var bar = $('ringBar');
+    bar.style.strokeDasharray = circ;
+    bar.style.strokeDashoffset = circ * (1 - pct);
+    bar.classList.toggle('is-over', over);
+
+    var macros = [['P', t.p, g.p], ['C', t.c, g.c], ['F', t.f, g.f]];
+    macros.forEach(function (m) {
+      $('m' + m[0] + 'val').textContent = m[1] + ' / ' + m[2] + ' g';
+      $('m' + m[0] + 'bar').style.width = Math.min(100, m[1] / Math.max(1, m[2]) * 100) + '%';
+    });
+
+    var line = pickLine();
+    $('suniMsg').textContent = line.text;
+    setSuniMood(document.querySelector('#suniCard .suni-slot'), line.mood);
+
+    renderMeals();
+  }
+
+  function renderMeals() {
+    var day = state.days[dayKey(0)] || { entries: [] };
+    var wrap = $('meals');
+    wrap.innerHTML = '';
+    MEALS.forEach(function (m) {
+      var items = day.entries.filter(function (e) { return e.meal === m.id; });
+      var kcal = items.reduce(function (a, e) { return a + e.kcal; }, 0);
+
+      var box = document.createElement('div');
+      box.className = 'meal';
+
+      var head = document.createElement('div');
+      head.className = 'meal-head';
+      head.innerHTML =
+        '<svg viewBox="0 0 24 24" class="meal-ico" aria-hidden="true"><path d="' + m.icon + '"/></svg>' +
+        '<span class="meal-name">' + m.name + '</span>' +
+        '<span class="meal-kcal">' + (kcal || 0) + ' kcal</span>';
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'meal-add';
+      add.textContent = '+';
+      add.setAttribute('aria-label', m.name + ': étel hozzáadása');
+      add.addEventListener('click', function () { goScreen('naplo'); pendingMeal = m.id; });
+      head.appendChild(add);
+      box.appendChild(head);
+
+      if (items.length) {
+        var ul = document.createElement('ul');
+        ul.className = 'meal-items';
+        items.forEach(function (e) {
+          var li = document.createElement('li');
+          li.innerHTML =
+            '<span class="mi-name">' + e.name + ' <span class="mi-qty">' + e.grams + ' g</span></span>' +
+            '<span class="mi-kcal">' + e.kcal + '</span>';
+          var del = document.createElement('button');
+          del.type = 'button';
+          del.className = 'mi-del';
+          del.innerHTML = '&#215;';
+          del.setAttribute('aria-label', e.name + ' törlése');
+          del.addEventListener('click', function () { removeEntry(e.eid); });
+          li.appendChild(del);
+          ul.appendChild(li);
+        });
+        box.appendChild(ul);
+      }
+      wrap.appendChild(box);
+    });
+  }
+
+  function removeEntry(eid) {
+    var day = state.days[dayKey(0)];
+    if (!day) { return; }
+    day.entries = day.entries.filter(function (e) { return e.eid !== eid; });
+    save(); renderAll();
+    toast('Törölve.');
+  }
+
+  /* ---------------- render: Naplozas ---------------- */
+  var curFilter = 'all';
+  var pendingMeal = null;
+
+  function renderFoodList() {
+    var q = ($('searchInput').value || '').trim().toLowerCase();
+    var list = allFoods();
+
+    if (curFilter === 'own') { list = state.own.slice(); }
+    if (curFilter === 'barcode') { list = list.filter(function (f) { return f.code; }); }
+    if (curFilter === 'recent') {
+      var seen = {}, out = [];
+      Object.keys(state.days).sort().reverse().forEach(function (k) {
+        state.days[k].entries.slice().reverse().forEach(function (e) {
+          if (!seen[e.foodId]) { seen[e.foodId] = 1; var f = foodById(e.foodId); if (f) { out.push(f); } }
+        });
+      });
+      list = out.slice(0, 20);
+    }
+    if (q) {
+      list = list.filter(function (f) {
+        return f.name.toLowerCase().indexOf(q) > -1 || (f.brand || '').toLowerCase().indexOf(q) > -1;
+      });
+    }
+
+    var ul = $('foodList');
+    ul.innerHTML = '';
+    list.slice(0, 60).forEach(function (f) {
+      var li = document.createElement('li');
+      li.tabIndex = 0;
+      var meta = [];
+      if (f.brand) { meta.push(f.brand); }
+      if (f.serving) { meta.push(f.serving.label + ' = ' + f.serving.g + ' g'); }
+      meta.push(f.kcal + ' kcal / 100 g');
+      li.innerHTML =
+        '<span class="fl-main"><span class="fl-name">' + f.name + '</span>' +
+        '<span class="fl-meta">' + meta.join('  ·  ') + '</span></span>' +
+        (f.code ? '<span class="fl-tag">kód</span>' : '') +
+        '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>';
+      li.addEventListener('click', function () { openAddSheet(f); });
+      li.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { openAddSheet(f); } });
+      ul.appendChild(li);
+    });
+    $('foodEmpty').hidden = list.length > 0;
+  }
+
+  /* ---------------- sheets ---------------- */
+  function openSheet(html) {
+    $('sheetBody').innerHTML = html;
+    $('sheet').hidden = false;
+    $('sheetBack').hidden = false;
+    fillSuniSlots($('sheetBody'));
+  }
+  function closeSheet() {
+    $('sheet').hidden = true;
+    $('sheetBack').hidden = true;
+    $('sheetBody').innerHTML = '';
+  }
+
+  function openAddSheet(food) {
+    var defG = food.serving ? food.serving.g : 100;
+    var presets = [];
+    if (food.serving) { presets.push([food.serving.label, food.serving.g]); }
+    presets.push(['50 g', 50], ['100 g', 100], ['200 g', 200]);
+
+    openSheet(
+      '<h3>' + food.name + '</h3>' +
+      '<p class="sheet-sub">' + (food.brand ? food.brand + '  ·  ' : '') +
+      food.kcal + ' kcal / 100 g' + (food.code ? '  ·  demó vonalkód' : '') + '</p>' +
+      '<div class="qty-row">' +
+      '<button class="qty-btn" data-step="-10" type="button" aria-label="Kevesebb">-</button>' +
+      '<span class="qty-wrap"><input class="inp qty-input" id="qtyInput" type="number" min="1" max="3000" value="' + defG + '" aria-label="Mennyiség grammban"><span class="qty-unit">g</span></span>' +
+      '<button class="qty-btn" data-step="10" type="button" aria-label="Több">+</button>' +
+      '</div>' +
+      '<div class="preset-row">' + presets.map(function (p) {
+        return '<button class="chip" data-g="' + p[1] + '" type="button">' + p[0] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="nutri-row" id="nutriRow"></div>' +
+      '<p class="field-lab">Melyik étkezéshez?</p>' +
+      '<div class="meal-pick">' + MEALS.map(function (m, i) {
+        var on = (pendingMeal ? m.id === pendingMeal : i === guessMeal());
+        return '<button class="chip' + (on ? ' is-on' : '') + '" data-meal="' + m.id + '" type="button">' + m.name + '</button>';
+      }).join('') + '</div>' +
+      '<button class="btn3d btn-wide" id="addConfirm" type="button">Hozzáadom</button>'
+    );
+
+    var upd = function () {
+      var g = Math.max(1, parseInt($('qtyInput').value, 10) || 0);
+      var k = g / 100;
+      $('nutriRow').innerHTML =
+        '<div class="nutri"><b>' + Math.round(food.kcal * k) + '</b><span>kcal</span></div>' +
+        '<div class="nutri"><b>' + round1(food.p * k) + '</b><span>fehérje g</span></div>' +
+        '<div class="nutri"><b>' + round1(food.c * k) + '</b><span>szénhidrát g</span></div>' +
+        '<div class="nutri"><b>' + round1(food.f * k) + '</b><span>zsír g</span></div>';
+    };
+    upd();
+
+    $('sheetBody').querySelectorAll('.qty-btn').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var v = (parseInt($('qtyInput').value, 10) || 0) + parseInt(b.dataset.step, 10);
+        $('qtyInput').value = Math.max(1, v); upd();
+      });
+    });
+    $('qtyInput').addEventListener('input', upd);
+    $('sheetBody').querySelectorAll('[data-g]').forEach(function (b) {
+      b.addEventListener('click', function () { $('qtyInput').value = b.dataset.g; upd(); });
+    });
+    $('sheetBody').querySelectorAll('[data-meal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        $('sheetBody').querySelectorAll('[data-meal]').forEach(function (x) { x.classList.remove('is-on'); });
+        b.classList.add('is-on');
+      });
+    });
+    $('addConfirm').addEventListener('click', function () {
+      var g = Math.max(1, parseInt($('qtyInput').value, 10) || 0);
+      var sel = $('sheetBody').querySelector('[data-meal].is-on');
+      var meal = sel ? sel.dataset.meal : MEALS[guessMeal()].id;
+      commitEntry(food, g, meal);
+    });
+  }
+
+  function guessMeal() {
+    var h = new Date().getHours();
+    if (h < 10) { return 0; }
+    if (h < 11.5) { return 1; }
+    if (h < 15) { return 2; }
+    if (h < 18) { return 3; }
+    return 4;
+  }
+
+  function commitEntry(food, grams, meal) {
+    var key = dayKey(0);
+    if (!state.days[key]) { state.days[key] = { entries: [] }; }
+    var wasEmpty = state.days[key].entries.length === 0;
+    state.days[key].entries.push(makeEntry(food, grams, meal));
+    pendingMeal = null;
+
+    var xpBase = wasEmpty ? 15 : 5;
+    addXp(xpBase);
+    var questXp = settleQuests();
+    var newBadges = checkBadges();
+    save();
+    closeSheet();
+    renderAll();
+    goScreen('ma');
+
+    var msg = '+' + (xpBase + questXp) + ' XP';
+    if (newBadges.length) {
+      var b = badgeDef(newBadges[0]);
+      msg += '  ·  új jelvény: ' + b.name;
+    }
+    toast(msg);
+  }
+
+  function openScanSheet() {
+    openSheet(
+      '<h3>Vonalkód</h3>' +
+      '<p class="sheet-sub">A prototípusban ez szimulált olvasás. Élesben a telefon kamerája és az Open Food Facts magyar részhalmaza válaszol.</p>' +
+      '<div class="scan-stage">' +
+      '<div class="scan-frame"><div class="scan-line"></div><span>olvasás...</span></div>' +
+      '</div>'
+    );
+    setTimeout(function () {
+      var coded = FOODS.filter(function (f) { return f.code; });
+      var hit = coded[Math.floor(Math.random() * coded.length)];
+      state.scans++;
+      save();
+      openAddSheet(hit);
+      toast('Megvan: ' + hit.name);
+    }, 1300);
+  }
+
+  function openOwnSheet() {
+    openSheet(
+      '<h3>Saját étel</h3>' +
+      '<p class="sheet-sub">Amit itthon főzöl. Add meg 100 grammra, és onnantól egy koppintás lesz.</p>' +
+      '<label class="field"><span class="field-lab">Név</span><input class="inp" id="ownName" type="text" placeholder="Nagyi rakott krumplija"></label>' +
+      '<div class="field-row" style="margin-top:12px">' +
+      '<label class="field"><span class="field-lab">kcal</span><input class="inp" id="ownK" type="number" min="0" max="900"></label>' +
+      '<label class="field"><span class="field-lab">fehérje g</span><input class="inp" id="ownP" type="number" min="0" max="100"></label>' +
+      '<label class="field"><span class="field-lab">szénhidrát g</span><input class="inp" id="ownC" type="number" min="0" max="100"></label>' +
+      '</div>' +
+      '<label class="field" style="margin-top:12px"><span class="field-lab">zsír g</span><input class="inp" id="ownF" type="number" min="0" max="100"></label>' +
+      '<button class="btn3d btn-wide" id="ownSave" type="button">Mentés</button>'
+    );
+    $('ownSave').addEventListener('click', function () {
+      var name = ($('ownName').value || '').trim();
+      if (!name) { toast('A névvel kezdd.'); return; }
+      var f = {
+        id: 'o' + Math.random().toString(36).slice(2, 8),
+        name: name,
+        kcal: +$('ownK').value || 0,
+        p: +$('ownP').value || 0,
+        c: +$('ownC').value || 0,
+        f: +$('ownF').value || 0,
+        own: true
+      };
+      state.own.push(f);
+      checkBadges();
+      save();
+      closeSheet();
+      renderFoodList();
+      toast('Mentve. Megtalálod a Sajátok között.');
+    });
+  }
+
+  /* ---------------- render: Stat ---------------- */
+  function renderStat() {
+    var days = [], sum = 0, hit = 0, logged = 0;
+    for (var i = -6; i <= 0; i++) {
+      var t = dayTotals(dayKey(i));
+      days.push({ off: i, t: t });
+      if (t.count) { logged++; sum += t.kcal; }
+      if (isOnTarget(t)) { hit++; }
+    }
+    $('sAvg').textContent = logged ? Math.round(sum / logged) : 0;
+    $('sHit').textContent = hit;
+    $('sStreak').textContent = streak();
+    $('sBest').textContent = bestStreak();
+
+    drawWeekChart(days);
+    drawDonut();
+    drawDiscipline();
+  }
+
+  function drawWeekChart(days) {
+    var svg = $('weekChart');
+    var W = 320, H = 170, top = 12, bottom = 138;
+    var goal = state.goals.kcal;
+    var max = Math.max(goal, Math.max.apply(null, days.map(function (d) { return d.t.kcal; }))) * 1.12;
+    var bw = 28, gap = (W - 20 - days.length * bw) / (days.length - 1);
+    var out = '';
+
+    var gy = bottom - (goal / max) * (bottom - top);
+    out += '<line class="goal-line" x1="6" y1="' + gy.toFixed(1) + '" x2="' + (W - 6) + '" y2="' + gy.toFixed(1) + '"/>';
+
+    days.forEach(function (d, i) {
+      var x = 10 + i * (bw + gap);
+      var h = d.t.kcal > 0 ? Math.max(4, (d.t.kcal / max) * (bottom - top)) : 4;
+      var y = bottom - h;
+      var cls = d.t.kcal === 0 ? 'bar is-empty' : (d.t.kcal > goal ? 'bar is-over' : 'bar');
+      out += '<rect class="' + cls + '" x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" rx="6"/>';
+      out += '<text class="bar-lab" x="' + (x + bw / 2).toFixed(1) + '" y="' + (bottom + 15) + '" text-anchor="middle">' + shortDayName(d.off) + '</text>';
+      if (d.t.kcal > 0) {
+        var inside = h > 34;
+        out += '<text class="bar-lab' + (inside ? ' is-inside' : '') + '" x="' + (x + bw / 2).toFixed(1) +
+          '" y="' + (inside ? (y + 15).toFixed(1) : (y - 5).toFixed(1)) + '" text-anchor="middle">' + d.t.kcal + '</text>';
+      }
+    });
+    svg.innerHTML = out;
+  }
+
+  function drawDonut() {
+    var p = 0, c = 0, f = 0;
+    for (var i = -6; i <= 0; i++) {
+      var t = dayTotals(dayKey(i));
+      p += t.p; c += t.c; f += t.f;
+    }
+    // energy share, not gram share: protein 4, carb 4, fat 9 kcal per gram
+    var ep = p * 4, ec = c * 4, ef = f * 9;
+    var tot = ep + ec + ef || 1;
+    var parts = [
+      { lab: 'Fehérje', val: ep / tot, col: 'var(--prot)', g: Math.round(p) },
+      { lab: 'Szénhidrát', val: ec / tot, col: 'var(--carb)', g: Math.round(c) },
+      { lab: 'Zsír', val: ef / tot, col: 'var(--fat)', g: Math.round(f) }
+    ];
+    var r = 42, circ = 2 * Math.PI * r, acc = 0, out = '';
+    out += '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="var(--line)" stroke-width="16"/>';
+    parts.forEach(function (pt) {
+      var len = pt.val * circ;
+      out += '<circle cx="60" cy="60" r="' + r + '" fill="none" stroke="' + pt.col + '" stroke-width="16"' +
+        ' stroke-dasharray="' + len.toFixed(1) + ' ' + (circ - len).toFixed(1) + '"' +
+        ' stroke-dashoffset="' + (-acc).toFixed(1) + '" transform="rotate(-90 60 60)"/>';
+      acc += len;
+    });
+    $('macroDonut').innerHTML = out;
+    $('macroLegend').innerHTML = parts.map(function (pt) {
+      return '<li><span class="lg-dot" style="background:' + pt.col + '"></span>' + pt.lab +
+        '<span class="lg-val">' + Math.round(pt.val * 100) + '%</span></li>';
+    }).join('');
+  }
+
+  function drawDiscipline() {
+    var out = '';
+    for (var i = -34; i <= 0; i++) {
+      var t = dayTotals(dayKey(i));
+      var cls = t.count === 0 ? 'disc' : (t.count >= 3 ? 'disc is-on' : 'disc is-part');
+      out += '<div class="' + cls + '" title="' + dayKey(i) + '"></div>';
+    }
+    $('discGrid').innerHTML = out;
+  }
+
+  /* ---------------- render: Celok ---------------- */
+  function renderCelok() {
+    var li = levelInfo();
+    $('levelName').textContent = li.level.n + '. szint  ·  ' + li.level.name;
+    $('xpFill2').style.width = li.pct + '%';
+    $('levelSub').textContent = li.next
+      ? li.toNext + ' XP a ' + li.next.n + '. szintig'
+      : 'Elérted a legmagasabb szintet.';
+
+    var ul = $('quests');
+    ul.innerHTML = '';
+    state.quests.list.forEach(function (q) {
+      var def = questDef(q.id);
+      if (!def) { return; }
+      var pr = questProgress(def);
+      var done = pr.now >= pr.max;
+      var liEl = document.createElement('li');
+      liEl.className = 'quest' + (done ? ' is-done' : '');
+      liEl.innerHTML =
+        '<span class="q-check">v</span>' +
+        '<span class="q-main"><span class="q-name">' + def.name + '</span>' +
+        '<span class="q-prog">' + (def.kind === 'proteinPct' ? Math.min(pr.now, pr.max) + '% / ' + pr.max + '%' : Math.min(pr.now, pr.max) + ' / ' + pr.max) + '</span></span>' +
+        '<span class="q-xp">+' + def.xp + ' XP</span>';
+      ul.appendChild(liEl);
+    });
+
+    var loggedThisWeek = 0;
+    for (var i = -6; i <= 0; i++) { if (dayTotals(dayKey(i)).count > 0) { loggedThisWeek++; } }
+    var wk = Math.min(5, loggedThisWeek);
+    $('weeklyCount').textContent = wk + ' / 5';
+    $('weeklyFill').style.width = (wk / 5 * 100) + '%';
+
+    var bWrap = $('badges');
+    bWrap.innerHTML = '';
+    BADGES.forEach(function (b) {
+      var owned = state.badges.indexOf(b.id) > -1;
+      var el = document.createElement('div');
+      el.className = 'badge' + (owned ? '' : ' is-locked');
+      el.innerHTML =
+        '<div class="b-ico"><svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true">' +
+        '<path d="' + b.ico + '" fill="' + (owned ? 'var(--amber-dark)' : 'var(--ink-soft)') + '"/></svg></div>' +
+        '<span class="b-name">' + b.name + '</span><span class="b-sub">' + b.sub + '</span>';
+      bWrap.appendChild(el);
+    });
+  }
+
+  /* ---------------- render: Profil ---------------- */
+  function renderProfil() {
+    $('goalKcal').value = state.goals.kcal;
+    $('goalP').value = state.goals.p;
+    $('goalC').value = state.goals.c;
+    $('goalF').value = state.goals.f;
+    $('remEve').checked = !!state.settings.remEve;
+    $('remStreak').checked = !!state.settings.remStreak;
+    updMacroHint();
+  }
+  function updMacroHint() {
+    var p = +$('goalP').value || 0, c = +$('goalC').value || 0, f = +$('goalF').value || 0;
+    var sum = p * 4 + c * 4 + f * 9;
+    var k = +$('goalKcal').value || 0;
+    var diff = sum - k;
+    $('macroHint').textContent = 'A makrók együtt ' + sum + ' kcal. ' +
+      (Math.abs(diff) <= 60 ? 'Ez illeszkedik a kalóriacélhoz.'
+        : (diff > 0 ? 'Ez ' + diff + ' kcal-val több a kalóriacélodnál.' : 'Ez ' + Math.abs(diff) + ' kcal-val kevesebb a kalóriacélodnál.'));
+  }
+
+  /* ---------------- shell ---------------- */
+  function goScreen(name) {
+    document.querySelectorAll('.screen').forEach(function (s) {
+      s.hidden = s.id !== 'screen-' + name;
+    });
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.classList.toggle('is-on', t.dataset.screen === name);
+    });
+    window.scrollTo(0, 0);
+    if (name === 'naplo') { renderFoodList(); }
+    if (name === 'stat') { renderStat(); }
+    if (name === 'celok') { renderCelok(); }
+    if (name === 'profil') { renderProfil(); }
+  }
+
+  var toastTimer = null;
+  function toast(msg) {
+    $('toastText').textContent = msg;
+    $('toast').hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { $('toast').hidden = true; }, 2200);
+  }
+
+  function renderAll() {
+    renderTop();
+    renderMa();
+    if (!$('screen-stat').hidden) { renderStat(); }
+    if (!$('screen-celok').hidden) { renderCelok(); }
+  }
+
+  /* ---------------- init ---------------- */
+  function init() {
+    load();
+    settleQuests();
+    checkBadges();
+    save();
+
+    fillSuniSlots(document);
+    renderAll();
+
+    document.querySelectorAll('.tab').forEach(function (t) {
+      t.addEventListener('click', function () { goScreen(t.dataset.screen); });
+    });
+    $('goLogBtn').addEventListener('click', function () { goScreen('naplo'); });
+    $('scanBtn').addEventListener('click', openScanSheet);
+    $('ownBtn').addEventListener('click', openOwnSheet);
+    $('searchInput').addEventListener('input', renderFoodList);
+    $('chipRow').querySelectorAll('.chip').forEach(function (c) {
+      c.addEventListener('click', function () {
+        $('chipRow').querySelectorAll('.chip').forEach(function (x) { x.classList.remove('is-on'); });
+        c.classList.add('is-on');
+        curFilter = c.dataset.filter;
+        renderFoodList();
+      });
+    });
+    $('sheetClose').addEventListener('click', closeSheet);
+    $('sheetBack').addEventListener('click', closeSheet);
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeSheet(); } });
+
+    ['goalKcal', 'goalP', 'goalC', 'goalF'].forEach(function (id) {
+      $(id).addEventListener('input', updMacroHint);
+    });
+    $('saveGoals').addEventListener('click', function () {
+      state.goals = {
+        kcal: Math.max(800, +$('goalKcal').value || 2000),
+        p: Math.max(0, +$('goalP').value || 0),
+        c: Math.max(0, +$('goalC').value || 0),
+        f: Math.max(0, +$('goalF').value || 0)
+      };
+      save(); renderAll(); toast('Célok mentve.');
+    });
+    $('remEve').addEventListener('change', function () { state.settings.remEve = $('remEve').checked; save(); });
+    $('remStreak').addEventListener('change', function () { state.settings.remStreak = $('remStreak').checked; save(); });
+    $('resetBtn').addEventListener('click', function () {
+      state = defaultState(); seedDemo(); rollQuests(); save();
+      renderAll(); renderProfil(); toast('Demó adatok visszaállítva.');
+    });
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', init);
+  } else {
+    init();
+  }
+})();
