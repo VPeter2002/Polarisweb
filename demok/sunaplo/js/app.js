@@ -407,6 +407,18 @@
       list = list.filter(function (f) {
         return f.name.toLowerCase().indexOf(q) > -1 || (f.brand || '').toLowerCase().indexOf(q) > -1;
       });
+      /* A sajat/magyar reteg megy elol, utana a bolti csomag (lustan betoltve). */
+      if (curFilter === 'all' || curFilter === 'barcode') {
+        if (!OFF.allapot().betoltve) {
+          OFF.betolt().then(function () { renderFoodList(); });
+        } else {
+          var megvan = {};
+          list.forEach(function (f) { if (f.code) { megvan[f.code] = 1; } });
+          OFF.keres(q, 40).forEach(function (f) {
+            if (!megvan[f.code]) { list.push(f); }
+          });
+        }
+      }
     }
 
     var ul = $('foodList');
@@ -438,6 +450,7 @@
     fillSuniSlots($('sheetBody'));
   }
   function closeSheet() {
+    if (typeof scanLeallit === 'function') { scanLeallit(); }
     $('sheet').hidden = true;
     $('sheetBack').hidden = true;
     $('sheetBody').innerHTML = '';
@@ -538,28 +551,193 @@
     toast(msg);
   }
 
-  function openScanSheet() {
-    openSheet(
-      '<h3>Vonalkód</h3>' +
-      '<p class="sheet-sub">A prototípusban ez szimulált olvasás. Élesben a telefon kamerája és az Open Food Facts magyar részhalmaza válaszol.</p>' +
-      '<div class="scan-stage">' +
-      '<div class="scan-frame"><div class="scan-line"></div><span>olvasás...</span></div>' +
-      '</div>'
-    );
-    setTimeout(function () {
-      var coded = FOODS.filter(function (f) { return f.code; });
-      var hit = coded[Math.floor(Math.random() * coded.length)];
-      state.scans++;
-      save();
-      openAddSheet(hit);
-      toast('Megvan: ' + hit.name);
-    }, 1300);
+  /* ---------------- vonalkod-olvaso ---------------- */
+  var scanStream = null, scanStop = false;
+
+  var zxReader = null;
+
+  function scanLeallit() {
+    scanStop = true;
+    if (zxReader) {
+      try { zxReader.reset(); } catch (e) { /* mar leallt */ }
+      zxReader = null;
+    }
+    if (scanStream) {
+      scanStream.getTracks().forEach(function (t) { t.stop(); });
+      scanStream = null;
+    }
   }
 
-  function openOwnSheet() {
+  /* A ZXing csak akkor kerul le, ha a bongeszonek nincs sajat olvasoja (iPhone).
+     Androidon ez a 336 KB soha nem toltodik le. */
+  var zxToltes = null;
+  function zxingBetolt() {
+    if (window.ZXing) { return Promise.resolve(true); }
+    if (zxToltes) { return zxToltes; }
+    zxToltes = new Promise(function (ok) {
+      var sc = document.createElement('script');
+      sc.src = OFF.alap() + 'js/vendor/zxing.min.js';
+      sc.onload = function () { ok(!!window.ZXing); };
+      sc.onerror = function () { ok(false); };
+      document.head.appendChild(sc);
+    });
+    return zxToltes;
+  }
+
+  function scanUzenet(html) {
+    var el = $('scanMsg');
+    if (el) { el.innerHTML = html; }
+  }
+
+  /* A talalt kod utja: helyi csomag -> elo OFF lekerdezes -> kezi felvitel. */
+  function kodFeldolgoz(code) {
+    scanLeallit();
+    var helyi = OFF.kod(code);
+    if (helyi) {
+      state.scans++; save();
+      openAddSheet(helyi);
+      toast('Megvan: ' + helyi.name);
+      return;
+    }
+    scanUzenet('A kód (' + code + ') nincs a letöltött csomagban. Rákérdezek az Open Food Factsnél...');
+    OFF.elo(code).then(function (f) {
+      if (f) {
+        state.scans++; save();
+        openAddSheet(f);
+        toast('Megvan: ' + f.name);
+      } else {
+        openOwnSheet(code);
+        toast('Ez a kód ismeretlen. Vedd fel egyszer, és megmarad.');
+      }
+    });
+  }
+
+  function openScanSheet() {
+    scanStop = false;
+    openSheet(
+      '<h3>Vonalkód</h3>' +
+      '<p class="sheet-sub">Tartsd a kamera elé a termék vonalkódját. Ha nem akar összejönni, ' +
+      'alatta be tudod írni kézzel is.</p>' +
+      '<div class="scan-stage"><video id="scanVideo" playsinline muted></video>' +
+      '<div class="scan-frame"><div class="scan-line"></div></div></div>' +
+      '<p class="scan-msg" id="scanMsg">Kamera indítása...</p>' +
+      '<label class="field" style="margin-top:4px"><span class="field-lab">Vonalkód kézzel</span>' +
+      '<input class="inp" id="scanManual" type="text" inputmode="numeric" autocomplete="off" placeholder="5998200750779"></label>' +
+      '<button class="btn3d btn-wide" id="scanManualGo" type="button">Keresés a kód alapján</button>' +
+      '<p class="scan-forras">Adatforrás: Open Food Facts (ODbL), magyarországi termékek.</p>'
+    );
+
+    $('scanManualGo').addEventListener('click', function () {
+      var c = ($('scanManual').value || '').replace(/\D/g, '');
+      if (c.length < 6) { toast('Nyolc-tizenhárom számjegy kell.'); return; }
+      kodFeldolgoz(c);
+    });
+
+    OFF.betolt().then(function (n) {
+      if (!n) {
+        scanUzenet('A termékcsomagot nem sikerült betölteni, de a kézi kód így is működik.');
+      }
+      scanInditas();
+    });
+  }
+
+  function scanInditas() {
+    var video = $('scanVideo');
+    if (!video) { return; }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      scanUzenet('Nincs kamera-hozzáférés ezen az eszközön. Írd be a kódot kézzel.');
+      video.parentNode.hidden = true;
+      return;
+    }
+    if (!('BarcodeDetector' in window)) {
+      scanUzenet('Olvasó betöltése...');
+      zxingBetolt().then(function (megvan) {
+        if (scanStop) { return; }
+        if (!megvan) {
+          scanUzenet('Az olvasó nem töltődött be. A kódot be tudod írni kézzel.');
+          video.parentNode.hidden = true;
+          return;
+        }
+        zxingInditas(video);
+      });
+      return;
+    }
+
+    var detector;
+    try {
+      detector = new window.BarcodeDetector({
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128']
+      });
+    } catch (e) {
+      scanUzenet('A vonalkód-olvasó nem indult el. Írd be a kódot kézzel.');
+      video.parentNode.hidden = true;
+      return;
+    }
+
+    navigator.mediaDevices.getUserMedia({
+      video: { facingMode: { ideal: 'environment' } }, audio: false
+    }).then(function (stream) {
+      if (scanStop) { stream.getTracks().forEach(function (t) { t.stop(); }); return; }
+      scanStream = stream;
+      video.srcObject = stream;
+      video.play();
+      scanUzenet('Keresem a vonalkódot...');
+      var fut = function () {
+        if (scanStop || !scanStream) { return; }
+        detector.detect(video).then(function (kodok) {
+          if (scanStop) { return; }
+          if (kodok && kodok.length) {
+            var c = (kodok[0].rawValue || '').replace(/\D/g, '');
+            if (c.length >= 6) { kodFeldolgoz(c); return; }
+          }
+          setTimeout(fut, 220);
+        }).catch(function () {
+          if (!scanStop) { setTimeout(fut, 400); }
+        });
+      };
+      fut();
+    }).catch(function (e) {
+      var ok = (e && e.name === 'NotAllowedError')
+        ? 'A kamerát nem engedted meg. A kódot be tudod írni kézzel.'
+        : 'A kamera nem indult el (' + ((e && e.name) || 'ismeretlen') + '). Írd be a kódot kézzel.';
+      scanUzenet(ok);
+      video.parentNode.hidden = true;
+    });
+  }
+
+  function zxingInditas(video) {
+    try {
+      zxReader = new window.ZXing.BrowserMultiFormatReader();
+    } catch (e) {
+      scanUzenet('Az olvasó nem indult el. Írd be a kódot kézzel.');
+      video.parentNode.hidden = true;
+      return;
+    }
+    scanUzenet('Keresem a vonalkódot...');
+    zxReader.decodeFromConstraints(
+      { video: { facingMode: { ideal: 'environment' } }, audio: false },
+      video,
+      function (eredmeny, hiba) {
+        if (scanStop || !eredmeny) { return; }
+        var c = (eredmeny.getText ? eredmeny.getText() : '').replace(/\D/g, '');
+        if (c.length >= 6) { kodFeldolgoz(c); }
+      }
+    ).catch(function (e) {
+      var ok = (e && e.name === 'NotAllowedError')
+        ? 'A kamerát nem engedted meg. A kódot be tudod írni kézzel.'
+        : 'A kamera nem indult el (' + ((e && e.name) || 'ismeretlen') + '). Írd be a kódot kézzel.';
+      scanUzenet(ok);
+      video.parentNode.hidden = true;
+    });
+  }
+
+  function openOwnSheet(code) {
     openSheet(
       '<h3>Saját étel</h3>' +
-      '<p class="sheet-sub">Amit itthon főzöl. Add meg 100 grammra, és onnantól egy koppintás lesz.</p>' +
+      '<p class="sheet-sub">' + (code
+        ? 'Ezt a vonalkódot (' + code + ') senki nem vitte még fel. Add meg 100 grammra, és onnantól a tiéd marad.'
+        : 'Amit itthon főzöl. Add meg 100 grammra, és onnantól egy koppintás lesz.') + '</p>' +
       '<label class="field"><span class="field-lab">Név</span><input class="inp" id="ownName" type="text" placeholder="Nagyi rakott krumplija"></label>' +
       '<div class="field-row" style="margin-top:12px">' +
       '<label class="field"><span class="field-lab">kcal</span><input class="inp" id="ownK" type="number" min="0" max="900"></label>' +
@@ -581,6 +759,7 @@
         f: +$('ownF').value || 0,
         own: true
       };
+      if (code) { f.code = code; }
       state.own.push(f);
       checkBadges();
       save();
