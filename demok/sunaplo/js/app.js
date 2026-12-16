@@ -450,6 +450,7 @@
     fillSuniSlots($('sheetBody'));
   }
   function closeSheet() {
+    if (typeof profKepTorol === 'function') { profKepTorol(); }
     if (typeof scanLeallit === 'function') { scanLeallit(); }
     $('sheet').hidden = true;
     $('sheetBack').hidden = true;
@@ -549,6 +550,161 @@
       msg += '  ·  új jelvény: ' + b.name;
     }
     toast(msg);
+  }
+
+  function commitTobb(tetelek, meal) {
+    var key = dayKey(0);
+    if (!state.days[key]) { state.days[key] = { entries: [] }; }
+    var wasEmpty = state.days[key].entries.length === 0;
+    tetelek.forEach(function (t) {
+      state.days[key].entries.push(makeEntry(t.food, t.g, meal));
+    });
+    pendingMeal = null;
+
+    var xpBase = (wasEmpty ? 15 : 5) + (tetelek.length - 1) * 5;
+    addXp(xpBase);
+    var questXp = settleQuests();
+    var newBadges = checkBadges();
+    save();
+    closeSheet();
+    renderAll();
+    goScreen('ma');
+
+    var msg = tetelek.length + ' tétel  ·  +' + (xpBase + questXp) + ' XP';
+    if (newBadges.length) { msg += '  ·  új jelvény: ' + badgeDef(newBadges[0]).name; }
+    toast(msg);
+  }
+
+  /* ---------------- Professzor Suni ----------------
+     A becsles a leirasbol keszul, kulcsszavakkal. A fotobol NEM olvasunk ki
+     semmit, es a felulet sem allitja, hogy olvasnank: az a kesobbi AI dolga. */
+  var profKepUrl = null;
+
+  function profKepTorol() {
+    if (profKepUrl) { URL.revokeObjectURL(profKepUrl); profKepUrl = null; }
+    var el = $('profElonezet');
+    if (el) { el.innerHTML = ''; }
+  }
+
+  function profJel(b) {
+    if (b === 'pontos') { return '<span class="pt-jel pt-pontos">megadtad</span>'; }
+    if (b === 'kozepes') { return '<span class="pt-jel pt-kozepes">adagból</span>'; }
+    return '<span class="pt-jel pt-durva">tippeltem</span>';
+  }
+
+  function profKiir(r) {
+    var out = $('profOut');
+    if (r.allapot === 'nincs') {
+      out.innerHTML =
+        '<div class="prof-eredmeny">' +
+        '<p class="prof-ertes"><b>Ebből nem tudtam tételt kirakni.</b> ' +
+        (r.nemErtett.length
+          ? 'Ezeket a szavakat nem ismerem: ' + r.nemErtett.join(', ') + '. '
+          : 'Írj bele egy ételnevet, például „rakott krumpli” vagy „két szelet kenyér”. ') +
+        'Keresd meg lent a listában, vagy vedd fel saját ételként, és onnantól tudni fogom.</p>' +
+        '</div>';
+      return;
+    }
+
+    var sorok = r.tetelek.map(function (t) {
+      return '<div class="prof-tetel">' +
+        '<span class="pt-nev">' + t.nev + '<i>' + t.g + ' g</i></span>' +
+        profJel(t.biztos) +
+        '<span class="pt-k">' + t.kcal + ' kcal</span>' +
+        '</div>';
+    }).join('');
+
+    var mealPick = '<div class="meal-pick">' + MEALS.map(function (m, i) {
+      return '<button class="chip' + (i === guessMeal() ? ' is-on' : '') + '" data-meal="' +
+        m.id + '" type="button">' + m.name + '</button>';
+    }).join('') + '</div>';
+
+    var ertes = 'Ezt a leírás szavaiból számoltam ki' +
+      (profKepUrl ? ', nem a fotóból' : '') + '. ';
+    if (r.durvaDb > 0) {
+      ertes += '<b>' + r.durvaDb + ' tételnél a mennyiséget én tippeltem meg</b>, mert nem írtad oda. ';
+    }
+    if (r.nemErtett.length) {
+      ertes += 'Ezeket kihagytam: ' + r.nemErtett.join(', ') + '. ';
+    }
+    ertes += 'Ha félreértettem, írd át a leírást, vagy vedd fel kézzel.';
+
+    out.innerHTML =
+      '<div class="prof-eredmeny">' +
+      '<div class="prof-sum"><b>' + r.ossze.kcal + ' kcal</b>' +
+      '<small>F ' + r.ossze.p + ' g · Sz ' + r.ossze.c + ' g · Zs ' + r.ossze.f + ' g</small></div>' +
+      sorok +
+      mealPick +
+      '<button class="btn3d btn-wide" id="profAdd" type="button">Beírom a naplóba</button>' +
+      '<p class="prof-ertes">' + ertes + '</p>' +
+      '</div>';
+
+    out.querySelectorAll('[data-meal]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        out.querySelectorAll('[data-meal]').forEach(function (x) { x.classList.remove('is-on'); });
+        b.classList.add('is-on');
+      });
+    });
+    $('profAdd').addEventListener('click', function () {
+      var sel = out.querySelector('[data-meal].is-on');
+      commitTobb(r.tetelek, sel ? sel.dataset.meal : MEALS[guessMeal()].id);
+    });
+  }
+
+  function openProfSheet() {
+    profKepUrl = null;
+    openSheet(
+      '<h3>Professzor Süni</h3>' +
+      '<div class="prof-head">' +
+      '<span class="suni-slot" data-suni="prof"></span>' +
+      '<p>Mondd el, mit ettél, vagy mutasd meg. Megtippelem, és ha mellélövök, javíthatsz rajta.</p>' +
+      '</div>' +
+      '<span class="prof-cimke">Becslés, nem mérés</span>' +
+      '<div class="prof-foto-sor">' +
+      '<button class="btn3d btn-ghost" id="profFotoBtn" type="button">Fotózom</button>' +
+      '<button class="btn3d btn-ghost" id="profGalBtn" type="button">Galéria</button>' +
+      '</div>' +
+      '<input type="file" accept="image/*" capture="environment" id="profFile" hidden>' +
+      '<input type="file" accept="image/*" id="profGal" hidden>' +
+      '<div id="profElonezet"></div>' +
+      '<textarea class="prof-ta" id="profTa" placeholder="Pl. két szelet teljes kiőrlésű kenyér vajjal és egy főtt tojás"></textarea>' +
+      '<button class="btn3d btn-wide" id="profGo" type="button">Becsüld meg</button>' +
+      '<div id="profOut"></div>'
+    );
+
+    function kepValaszt(file) {
+      if (!file) { return; }
+      profKepTorol();
+      profKepUrl = URL.createObjectURL(file);
+      $('profElonezet').innerHTML =
+        '<div class="prof-elonezet"><img src="' + profKepUrl + '" alt="A lefotózott étel">' +
+        '<button type="button" id="profKepX" aria-label="Fotó eldobása">×</button></div>' +
+        '<p class="prof-ertes">A képet látom, de olvasni még nem tudom: ' +
+        '<b>a felismerés a mesterséges intelligencia dolga lesz.</b> ' +
+        'Addig írd le pár szóval, mi van rajta, és abból számolok.</p>';
+      $('profKepX').addEventListener('click', profKepTorol);
+    }
+
+    $('profFotoBtn').addEventListener('click', function () { $('profFile').click(); });
+    $('profGalBtn').addEventListener('click', function () { $('profGal').click(); });
+    $('profFile').addEventListener('change', function () { kepValaszt(this.files[0]); });
+    $('profGal').addEventListener('change', function () { kepValaszt(this.files[0]); });
+
+    $('profGo').addEventListener('click', function () {
+      var szoveg = $('profTa').value.trim();
+      if (!szoveg) {
+        $('profOut').innerHTML =
+          '<div class="prof-eredmeny"><p class="prof-ertes">' +
+          (profKepUrl
+            ? '<b>Csak a fotóból még nem megy.</b> A képfelismerés az AI dolga lesz. Írd le pár szóval, mi van a képen.'
+            : 'Írd le pár szóval, mit ettél, és megbecsülöm.') +
+          '</p></div>';
+        return;
+      }
+      profKiir(PROF.becsul(szoveg));
+    });
+
+    setTimeout(function () { var t = $('profTa'); if (t) { t.focus(); } }, 60);
   }
 
   /* ---------------- vonalkod-olvaso ---------------- */
@@ -967,6 +1123,7 @@
     $('goLogBtn').addEventListener('click', function () { goScreen('naplo'); });
     $('scanBtn').addEventListener('click', openScanSheet);
     $('ownBtn').addEventListener('click', openOwnSheet);
+    $('profBtn').addEventListener('click', openProfSheet);
     $('searchInput').addEventListener('input', renderFoodList);
     $('chipRow').querySelectorAll('.chip').forEach(function (c) {
       c.addEventListener('click', function () {

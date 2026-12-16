@@ -86,6 +86,15 @@
     <!-- ===== NAPLÓZÁS ===== -->
     <section class="screen" id="screen-naplo" hidden>
 
+      <button class="prof-card" id="profBtn" type="button">
+        <span class="suni-slot prof" data-suni="prof" aria-hidden="true"></span>
+        <span class="prof-text">
+          <strong>Kérdezd a Professzort</strong>
+          <span>Írd le, mit ettél, vagy fotózd le. Megbecsüli, te pedig javíthatsz rajta.</span>
+        </span>
+        <svg viewBox="0 0 24 24" class="prof-arrow" aria-hidden="true"><path d="M9 5l7 7-7 7z"/></svg>
+      </button>
+
       <div class="scan-row">
         <button class="btn3d btn-scan" id="scanBtn" type="button">
           <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path d="M3 5h2v14H3zM6.5 5h1v14h-1zM9 5h2v14H9zM12.5 5h1v14h-1zM15 5h2v14h-2zM18.5 5h2.5v14h-2.5z"/></svg>
@@ -287,6 +296,14 @@
       <path class="s-mouth" d="M18 86 q5 3 9 0"/>
       <text class="s-zzz" x="104" y="30">z z</text>
     </g>
+    <g class="m-prof">
+      <circle class="s-eye" cx="31" cy="75" r="3"/>
+      <path class="s-mouth" d="M16 86 q6 4 12 1"/>
+      <path class="s-brow" d="M25 64.5 q6 -3.5 12 1"/>
+      <circle class="s-glass" cx="31" cy="75" r="7.6"/>
+      <path class="s-glass" d="M23.6 73.2 L15.2 76.6"/>
+      <path class="s-glass" d="M38.6 73.2 L46.5 69.4"/>
+    </g>
     <g class="m-sad">
       <circle class="s-eye" cx="31" cy="75" r="3.4"/>
       <path class="s-mouth" d="M16 89 q6 -5 12 -1"/>
@@ -296,6 +313,7 @@
 
 <script src="/demok/sunaplo/js/data.js"></script>
 <script src="/demok/sunaplo/js/off.js"></script>
+<script src="/demok/sunaplo/js/prof.js"></script>
 <script src="/demok/sunaplo/js/app.js"></script>
 </body>
 </html>
