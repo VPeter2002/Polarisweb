@@ -37,7 +37,10 @@
       quests: { date: '', list: [] },
       settings: { remEve: true, remStreak: true, wHide: false },
       weights: {},
-      profile: null
+      profile: null,
+      /* Mi valtozott azota, hogy a szerver utoljara visszaigazolt. `alap`: melyik
+         szerver-allapotra epult az adott nap, ebbol dol el az utkozes. */
+      sync: { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null }
     };
   }
 
@@ -54,10 +57,84 @@
     if (typeof state.settings.wHide !== 'boolean') { state.settings.wHide = false; }
     if (!state.own) { state.own = []; }
     if (state.profile === undefined) { state.profile = null; }
+    if (!state.sync) { state.sync = { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null }; }
+    if (!state.sync.alap) { state.sync.alap = {}; }
     rollQuests();
   }
-  function save() {
+  function tarol() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* private mode */ }
+  }
+
+  /* A valtozast nem a hivasi helyek jelentik be, hanem mi vesszuk eszre: tizenhat
+     helyen hivunk save()-et, es egy elfelejtett jeloles csendben szinkronizalatlan
+     napot hagyna. Az osszehasonlitas par kilobajt, naponta parszor. */
+  var lenyomat = { napok: {}, suly: '', sajat: '', profil: '' };
+
+  function lenyomatokFrissit(jeloljon) {
+    var most = Date.now();
+    var s = state.sync;
+    Object.keys(state.days).forEach(function (k) {
+      var uj = JSON.stringify(state.days[k].entries || []);
+      if (lenyomat.napok[k] !== uj) {
+        if (jeloljon) { s.napok[k] = most; }
+        lenyomat.napok[k] = uj;
+      }
+    });
+    var w = JSON.stringify(state.weights || {});
+    if (lenyomat.suly !== w) { if (jeloljon) { s.suly = most; } lenyomat.suly = w; }
+    var o = JSON.stringify(state.own || []);
+    if (lenyomat.sajat !== o) { if (jeloljon) { s.sajat = most; } lenyomat.sajat = o; }
+    var pr = JSON.stringify([state.goals, state.settings, state.xp, state.badges,
+      state.profile && state.profile.nev, state.profile && state.profile.avatar]);
+    if (lenyomat.profil !== pr) { if (jeloljon) { s.profil = most; } lenyomat.profil = pr; }
+  }
+
+  function save() {
+    tarol();
+    lenyomatokFrissit(true);
+    if (window.FIOK && FIOK.belepve()) { FIOK.utemez(state, szinkronAtvezet); }
+  }
+
+  /* A szerver valaszanak atvezetese. Fontos: utana a lenyomatokat JELOLES NELKUL
+     frissitjuk, kulonben a lehuzott adat azonnal "valtozasnak" latszana, es a ket
+     oldal vegtelen korben toltogetne egymast. */
+  function szinkronAtvezet(v) {
+    if (!v || !v.ok) { return; }
+    Object.keys(v.napok || {}).forEach(function (k) {
+      state.days[k] = state.days[k] || { entries: [] };
+      state.days[k].entries = v.napok[k] || [];
+      state.sync.alap[k] = Date.parse(v.most);
+      delete state.sync.napok[k];
+    });
+    Object.keys(v.suly || {}).forEach(function (k) { state.weights[k] = v.suly[k]; });
+    if (v.sajat && v.sajat.length) {
+      var ismert = {};
+      state.own.forEach(function (x) { ismert[x.id] = true; });
+      v.sajat.forEach(function (x) { if (x && x.id && !ismert[x.id]) { state.own.push(x); } });
+    }
+    if (v.profil) {
+      if (v.profil.celok) { state.goals = v.profil.celok; }
+      if (v.profil.beallitasok) { state.settings = v.profil.beallitasok; }
+      if (typeof v.profil.xp === 'number') { state.xp = v.profil.xp; }
+      if (Array.isArray(v.profil.jelvenyek)) { state.badges = v.profil.jelvenyek; }
+      if (state.profile) {
+        if (v.profil.nev) { state.profile.nev = v.profil.nev; }
+        if (v.profil.avatar) { state.profile.avatar = v.profil.avatar; }
+      }
+    }
+    state.sync.ota = v.most;
+    var ms = Date.parse(v.most);
+    Object.keys(state.sync.napok).forEach(function (k) {
+      if (state.sync.napok[k] <= ms) { delete state.sync.napok[k]; }
+    });
+    if (state.sync.suly <= ms) { state.sync.suly = 0; }
+    if (state.sync.sajat <= ms) { state.sync.sajat = 0; }
+    if (state.sync.profil <= ms) { state.sync.profil = 0; }
+    lenyomatokFrissit(false);
+    tarol();
+    renderAll();
+    renderProfil();
+    fiokKiir();
   }
 
   /* Seed three weeks of plausible history so the stats screen has something
@@ -1570,6 +1647,7 @@
     $('goalC').value = state.goals.c;
     $('goalF').value = state.goals.f;
     emlekElonezet();
+    fiokKiir();
     $('remEve').checked = !!state.settings.remEve;
     $('remStreak').checked = !!state.settings.remStreak;
     updMacroHint();
@@ -1635,12 +1713,83 @@
 
   function profilMentes(pr) {
     var uj = !state.profile;
+    var szerver = pr.szerver || null;
+    delete pr.szerver;
     state.profile = pr;
-    save();
+
+    /* Elso belepes ezen a keszuleken: a telefonon levo proba-naplo helyere a
+       FIOK naploja kerul. Ezert nem toltjuk fel a demo-adatot egy valodi fiokba,
+       es ezert latszik ugyanaz a naplo a masik keszuleken is. */
+    if (uj && szerver && window.FIOK && FIOK.belepve()) {
+      state.days = {};
+      state.weights = {};
+      state.own = [];
+      state.sync = { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null };
+      if (szerver.celok) { state.goals = szerver.celok; }
+      if (szerver.beallitasok) { state.settings = szerver.beallitasok; }
+      if (typeof szerver.xp === 'number') { state.xp = szerver.xp; }
+      if (Array.isArray(szerver.jelvenyek)) { state.badges = szerver.jelvenyek; }
+      lenyomat = { napok: {}, suly: '', sajat: '', profil: '' };
+      lenyomatokFrissit(false);
+      tarol();
+      FIOK.szinkron(state, szinkronAtvezet).then(function () { fiokKiir(); });
+    } else {
+      save();
+    }
     refreshSuniSlots();
     renderAll();
     renderProfil();
+    fiokKiir();
     toast(uj ? ('Kész, ' + pr.nev + '. Innentől együtt eszünk.') : 'Mentve.');
+  }
+
+  /* ---------------- fiok a Profil kepernyon ---------------- */
+  var szinkronAllapot = '';
+
+  function fiokKiir() {
+    var all = $('fiokAllapot'), sor = $('fiokSor');
+    if (!all || !window.FIOK) { return; }
+    if (!FIOK.belepve()) {
+      all.textContent = 'Nem vagy belépve, a napló csak ezen a készüléken él. Bogáncs levelet sem tud küldeni.';
+      sor.hidden = true;
+      return;
+    }
+    var a = FIOK.adat();
+    var ota = state.sync && state.sync.ota ? new Date(state.sync.ota) : null;
+    var mikor = ota
+      ? ota.toLocaleString('hu-HU', { hour: '2-digit', minute: '2-digit', month: 'short', day: 'numeric' })
+      : 'még nem';
+    all.innerHTML = 'Belépve: <b>' + a.email + '</b>. ' +
+      (szinkronAllapot || ('Utolsó szinkron: ' + mikor + '.')) +
+      ' A naplód a szerveren is megvan, tehát más készüléken is ez látszik.';
+    sor.hidden = false;
+  }
+
+  function fiokBekot() {
+    if (!window.FIOK) { return; }
+    FIOK.figyel(function (allapot) {
+      if (allapot === 'szinkron-indul') { szinkronAllapot = 'Szinkronizálok...'; }
+      else if (allapot === 'kesz') { szinkronAllapot = ''; }
+      else if (allapot === 'offline') { szinkronAllapot = 'Most nem érem el a szervert, a napló a telefonon van meg.'; }
+      else if (allapot === 'lejart') { szinkronAllapot = 'Lejárt a belépés, lépj be újra.'; }
+      fiokKiir();
+    });
+    if ($('fiokSzinkron')) {
+      $('fiokSzinkron').addEventListener('click', function () {
+        FIOK.szinkron(state, szinkronAtvezet).then(function (r) {
+          toast(r.ok ? 'Szinkron kész.' : 'Most nem sikerült, később újra próbálom.');
+        });
+      });
+    }
+    if ($('fiokKilep')) {
+      $('fiokKilep').addEventListener('click', function () {
+        FIOK.kilep();
+        fiokKiir();
+        toast('Kiléptél. A napló itt marad a készüléken.');
+      });
+    }
+    /* Indulaskor egy lehuzas: ha a masik keszuleken tortent valami, az itt is latszik. */
+    if (FIOK.belepve()) { FIOK.szinkron(state, szinkronAtvezet); }
   }
 
   /* ---------------- init ---------------- */
@@ -1658,7 +1807,10 @@
     load();
     settleQuests();
     checkBadges();
-    save();
+    /* Az elso lenyomat-felvetel NEM jelol valtozast: ami a lemezen volt, az nem
+       most tortent, kulonben minden inditas feltoltene az egesz naplot. */
+    lenyomatokFrissit(false);
+    tarol();
 
     fillSuniSlots(document);
     renderAll();
@@ -1666,6 +1818,8 @@
     if (!state.profile) {
       AUTH.indit({ kesz: profilMentes });
     }
+    fiokBekot();
+    fiokKiir();
 
     document.querySelectorAll('.tab').forEach(function (t) {
       t.addEventListener('click', function () { goScreen(t.dataset.screen); });

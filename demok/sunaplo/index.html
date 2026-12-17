@@ -40,7 +40,7 @@
         <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 6. karakter">
       </div>
       <button class="btn3d btn-wide" id="gateKodGo" type="button">Tovább</button>
-      <p class="gate-lab">Demó: a kódot most a böngésző ellenőrzi, tehát ez még nem védelem. Éles körben a kód a szerveren ül.</p>
+      <p class="gate-lab">A kódot a szerver is ellenőrzi, amikor új fiók készül. Jelszó nem lesz: a belépés e-mailben küldött kóddal megy.</p>
     </div>
 
     <div id="gateStep2" hidden>
@@ -56,7 +56,7 @@
 
     <div id="gateStep3" hidden>
       <h1>Hogy hívjalak?</h1>
-      <p class="gate-sub">Az e-mail címre később a süni üzenetei mennek: esti emlékeztető, heti összegzés. Most csak elmentem.</p>
+      <p class="gate-sub">A nevet a süni használja, a címre pedig küldök egy belépési kódot. Jelszó nem kell.</p>
       <label class="field">
         <span class="field-lab">Neved</span>
         <input type="text" class="inp" id="gateNev" autocomplete="given-name" placeholder="A keresztneved">
@@ -67,9 +67,30 @@
       </label>
       <div class="gate-row">
         <button class="btn3d btn-ghost" id="gateAdatBack" type="button">Vissza</button>
-        <button class="btn3d" id="gateGo" type="button">Kezdjük</button>
+        <button class="btn3d" id="gateGo" type="button">Kérek egy kódot</button>
       </div>
-      <p class="gate-lab">A cím ebben a demóban csak a saját telefonodon marad, levél még nem megy róla sehova.</p>
+      <p class="gate-lab">A fiókba mentett napló lesz az érvényes, a telefonon lévő próbaadatok helyére. Bogáncs emlékeztetőit bármikor lekapcsolhatod.</p>
+    </div>
+
+    <div id="gateStep4" hidden>
+      <div class="gate-head">
+        <span class="suni-slot" data-suni="happy"></span>
+      </div>
+      <h1>Megjött a kód?</h1>
+      <p class="gate-sub">Küldtem egy hatjegyű számot ide: <b id="gateMailKi"></b>. Tizenöt percig él.</p>
+      <div class="gate-kod" id="gateMailKod">
+        <input type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="1" aria-label="Kód 1. számjegy">
+        <input type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Kód 2. számjegy">
+        <input type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Kód 3. számjegy">
+        <input type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Kód 4. számjegy">
+        <input type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Kód 5. számjegy">
+        <input type="text" inputmode="numeric" autocomplete="off" maxlength="1" aria-label="Kód 6. számjegy">
+      </div>
+      <div class="gate-row">
+        <button class="btn3d btn-ghost" id="gateMailBack" type="button">Vissza</button>
+        <button class="btn3d" id="gateMailGo" type="button">Belépek</button>
+      </div>
+      <p class="gate-lab">Nem jött meg? Nézd meg a levélszemetet is, vagy <button type="button" class="linkbtn" id="gateMailUjra">kérj újat</button>.</p>
     </div>
 
     <p class="gate-err" id="gateErr" hidden></p>
@@ -299,6 +320,15 @@
         <button class="btn3d" id="saveGoals" type="button">Mentés</button>
       </div>
 
+      <h2 class="sec-label">Fiók</h2>
+      <div class="form-card" id="fiokKartya">
+        <p class="hint" id="fiokAllapot">Nincs belépve.</p>
+        <div class="fiok-sor" id="fiokSor" hidden>
+          <button class="btn3d btn-ghost btn-sm" id="fiokSzinkron" type="button">Szinkron most</button>
+          <button class="btn3d btn-ghost btn-sm" id="fiokKilep" type="button">Kilépek</button>
+        </div>
+      </div>
+
       <h2 class="sec-label">Emlékeztetők</h2>
       <div class="form-card">
         <label class="switch">
@@ -317,7 +347,7 @@
 
       <h2 class="sec-label">Az adatokról</h2>
       <div class="form-card">
-        <p class="hint">A naplód a böngésző tárolójában él. A vonalkódos termékek az Open Food Facts magyar részhalmazából jönnek (9 280 tétel, ODbL 1.0), az alapanyagok az USDA FoodData Centralból (6 871 tétel, közkincs), a magyar fogások és a receptjeid pedig a saját tábláinkból.</p>
+        <p class="hint">A naplód a készüléken és a fiókodban is megvan, ezért másik telefonon ugyanaz látszik. A vonalkódos termékek az Open Food Facts magyar részhalmazából jönnek (9 280 tétel, ODbL 1.0), az alapanyagok az USDA FoodData Centralból (6 871 tétel, közkincs), a magyar fogások és a receptjeid pedig a saját tábláinkból.</p>
         <button class="btn3d btn-danger" id="resetBtn" type="button">Demó adatok visszaállítása</button>
       </div>
 
@@ -419,6 +449,7 @@
   <script src="/demok/sunaplo/js/usda.js"></script>
   <script src="/demok/sunaplo/js/ai.js"></script>
   <script src="/demok/sunaplo/js/emlekezteto.js"></script>
+  <script src="/demok/sunaplo/js/fiok.js"></script>
 <script src="/demok/sunaplo/js/prof.js"></script>
 <script src="/demok/sunaplo/js/auth.js"></script>
 <script src="/demok/sunaplo/js/app.js"></script>

@@ -780,3 +780,12 @@ body.gate-open{overflow:hidden;}
   color:var(--ink-soft);margin-top:1px;
 }
 .emlek-lista .em-szoveg{font-size:12.5px;line-height:1.5;color:var(--ink-soft);}
+
+/* --- Fiok a Profil kepernyon (2026-12-17) --- */
+.fiok-sor{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+.btn3d.btn-sm{padding:8px 14px;font-size:12.5px;border-radius:11px;}
+.linkbtn{
+  background:none;border:0;padding:0;font:inherit;color:var(--leaf-dark);
+  text-decoration:underline;cursor:pointer;
+}
+.linkbtn:hover{opacity:.8;}

@@ -59,8 +59,8 @@
   }
 
   function lepes(n) {
-    [1, 2, 3].forEach(function (i) { el('gateStep' + i).hidden = (i !== n); });
-    el('gateDots').innerHTML = [1, 2, 3].map(function (i) {
+    [1, 2, 3, 4].forEach(function (i) { el('gateStep' + i).hidden = (i !== n); });
+    el('gateDots').innerHTML = [1, 2, 3, 4].map(function (i) {
       return '<span class="gate-dot' + (i === n ? ' is-on' : '') + '"></span>';
     }).join('');
     hiba('');
@@ -85,6 +85,38 @@
         boxok[Math.min(t.length, 5)].focus();
       });
     });
+  }
+
+  /* Ugyanaz a hat doboz, de szamjegyekre: a telefon igy ajanlja fel az SMS/level
+     kodot is (autocomplete="one-time-code" az elso mezon). */
+  function mailKodBeker() {
+    var boxok = el('gateMailKod').querySelectorAll('input');
+    boxok.forEach(function (b, i) {
+      b.addEventListener('input', function () {
+        b.value = b.value.replace(/\D/g, '').slice(0, 1);
+        if (b.value && boxok[i + 1]) { boxok[i + 1].focus(); }
+      });
+      b.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Backspace' && !b.value && boxok[i - 1]) { boxok[i - 1].focus(); }
+      });
+      b.addEventListener('paste', function (ev) {
+        var t = String((ev.clipboardData || window.clipboardData).getData('text')).replace(/\D/g, '').slice(0, 6);
+        if (!t) { return; }
+        ev.preventDefault();
+        boxok.forEach(function (x, j) { x.value = t[j] || ''; });
+        boxok[Math.min(t.length, 5)].focus();
+      });
+    });
+  }
+
+  function mailKodErtek() {
+    var out = '';
+    el('gateMailKod').querySelectorAll('input').forEach(function (b) { out += b.value; });
+    return out;
+  }
+
+  function mailKodTorol() {
+    el('gateMailKod').querySelectorAll('input').forEach(function (b) { b.value = ''; });
   }
 
   function kodErtek() {
@@ -158,6 +190,7 @@
     if (bekotve) { return; }
     bekotve = true;
     kodBeker();
+    mailKodBeker();
 
     el('gateKodGo').addEventListener('click', function () {
       var k = kodErtek();
@@ -175,15 +208,54 @@
       if (!kodOk(kodErtek())) { hiba('A kód közben elveszett. Kezdd elölről.'); lepes(1); return; }
       if (nev.length < 2) { hiba('Írd be a neved, elég a keresztnév is.'); el('gateNev').focus(); return; }
       if (!emailOk(mail)) { hiba('Ez az e-mail cím nem jó. Példa: nev@valami.hu'); el('gateMail').focus(); return; }
-      el('gate').hidden = true;
-      document.body.classList.remove('gate-open');
-      kesz({
-        nev: nev,
-        email: mail,
-        avatar: valasztott,
-        kod: norm(kodErtek()),
-        regAt: Date.now()
+      kodKuldes(nev, mail);
+    });
+
+    el('gateMailBack').addEventListener('click', function () { lepes(3); });
+    el('gateMailUjra').addEventListener('click', function () {
+      kodKuldes((el('gateNev').value || '').trim(), (el('gateMail').value || '').trim());
+    });
+
+    el('gateMailGo').addEventListener('click', function () {
+      var kod = mailKodErtek();
+      var mail = (el('gateMail').value || '').trim();
+      if (kod.length < 6) { hiba('Hat számjegy kell, ennyi van: ' + kod.length + '.'); return; }
+      var gomb = el('gateMailGo');
+      gomb.disabled = true;
+      gomb.textContent = 'Nézem...';
+      window.FIOK.belep(mail, kod).then(function (r) {
+        gomb.disabled = false;
+        gomb.textContent = 'Belépek';
+        if (!r.ok) { hiba(r.uzenet); mailKodTorol(); return; }
+        el('gate').hidden = true;
+        document.body.classList.remove('gate-open');
+        kesz({
+          nev: (r.fiok && r.fiok.nev) || (el('gateNev').value || '').trim(),
+          email: (r.fiok && r.fiok.email) || mail,
+          avatar: (r.fiok && r.fiok.avatar) || valasztott,
+          kod: norm(kodErtek()),
+          regAt: Date.now(),
+          szerver: r.fiok || null
+        });
       });
+    });
+  }
+
+  /* A kodot a szerver kuldi e-mailben. Ha a szerver nem elerheto, NEM engedjuk
+     tovabb a felhasznalot egy latszolagos fiokba: inkabb megmondjuk, mi a baj. */
+  function kodKuldes(nev, mail) {
+    var gomb = el('gateGo');
+    gomb.disabled = true;
+    gomb.textContent = 'Küldöm...';
+    window.FIOK.kodKer(mail, nev, norm(kodErtek())).then(function (r) {
+      gomb.disabled = false;
+      gomb.textContent = 'Kérek egy kódot';
+      if (!r.ok) { hiba(r.uzenet); return; }
+      el('gateMailKi').textContent = mail;
+      mailKodTorol();
+      lepes(4);
+      var elso = el('gateMailKod').querySelector('input');
+      if (elso) { elso.focus(); }
     });
   }
 
