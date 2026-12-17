@@ -57,8 +57,37 @@ window.AI = (function () {
     };
   }
 
-  /* Mindig teljesul: hiba eseten null, hogy a hivo visszaeshessen. */
-  function becsul(leiras) {
+  /* A modell azt mondja meg, MI es MENNYI; a tapertek viszont a sajat tablainkbol
+     jojjon, ha ismerjuk a tetelt: azok mert adatok, a modell szama becsles. Mellekes
+     haszon, hogy a nev is a mi helyesirasunkkal jelenik meg (a modell hol ekezetesen,
+     hol anelkul irja ugyanazt a szot). Merve 2026-12-17. */
+  function tablahozIgazit(tetelek, kereso) {
+    if (!kereso) { return tetelek; }
+    return tetelek.map(function (t) {
+      var f = kereso(t.nev);
+      if (!f) { return t; }
+      var k = t.g / 100;
+      t.nev = f.name;
+      t.kcal = Math.round(f.kcal * k);
+      t.p = r1(f.p * k);
+      t.c = r1(f.c * k);
+      t.f = r1(f.f * k);
+      t.food = f;
+      t.tablabol = true;
+      return t;
+    });
+  }
+
+  function ujraOsszegez(r) {
+    var o = { kcal: 0, p: 0, c: 0, f: 0 };
+    r.tetelek.forEach(function (t) { o.kcal += t.kcal; o.p += t.p; o.c += t.c; o.f += t.f; });
+    r.ossze = { kcal: o.kcal, p: r1(o.p), c: r1(o.c), f: r1(o.f) };
+    r.tablabolDb = r.tetelek.filter(function (t) { return t.tablabol; }).length;
+    return r;
+  }
+
+  /* Mindig teljesul: hiba eseten hiba-objektum, hogy a hivo visszaeshessen. */
+  function becsul(leiras, kereso) {
     return fetch(VEGPONT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -66,7 +95,11 @@ window.AI = (function () {
     }).then(function (r) {
       return r.json().then(function (d) { return { st: r.status, d: d }; });
     }).then(function (x) {
-      if (x.st === 200 && x.d && x.d.becsles) { return atalakit(x.d.becsles); }
+      if (x.st === 200 && x.d && x.d.becsles) {
+        var r = atalakit(x.d.becsles);
+        r.tetelek = tablahozIgazit(r.tetelek, kereso);
+        return ujraOsszegez(r);
+      }
       return { hiba: (x.d && x.d.hiba) || 'ismeretlen', uzenet: (x.d && x.d.uzenet) || '' };
     }).catch(function () {
       return { hiba: 'halozat', uzenet: '' };

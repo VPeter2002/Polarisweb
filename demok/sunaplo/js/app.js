@@ -637,16 +637,38 @@
   /* Eloszor az AI (szerveren fut, kulcs nelkul a bongeszoben), es ha az barmiert
      nem jon ossze, a helyi szavas becsles valaszol. A felhasznalo mindig megtudja,
      melyik szolalt meg, mert a ketto pontossaga nem ugyanaz. */
+  /* A modell altal megnevezett tetelt megkeressuk a sajat tablainkban: egyezes eseten
+     a MERT tapertek megy a becsult helyere. Pontos egyezes kell, mert egy fel-talalat
+     rosszabb, mint a modell sajat szama. */
+  function tablaKereso(nev) {
+    var n = PROF.norm(nev);
+    if (!n) { return null; }
+    var sajat = allFoods();
+    for (var i = 0; i < sajat.length; i++) {
+      if (PROF.norm(sajat[i].name) === n) { return sajat[i]; }
+    }
+    if (window.USDA && USDA.allapot().betoltve) {
+      var u = USDA.keres(nev, 5);
+      for (var j = 0; j < u.length; j++) {
+        if (PROF.norm(u[j].name) === n) { return u[j]; }
+      }
+    }
+    return null;
+  }
+
   function profBecsles(szoveg) {
     var out = $('profOut');
     out.innerHTML = '<div class="prof-eredmeny"><p class="prof-ertes">Gondolkodom rajta...</p></div>';
-    AI.becsul(szoveg).then(function (r) {
+    /* Az alapanyag-tabla kell a nev-egyeztetéshez, de ha nem jon le, a becsles attol meg megy. */
+    (window.USDA ? USDA.betolt() : Promise.resolve()).catch(function () {}).then(function () {
+    return AI.becsul(szoveg, tablaKereso).then(function (r) {
       if (r && !r.hiba && r.allapot !== 'nincs') { profKiir(r); return; }
       var helyi = PROF.becsul(szoveg);
       helyi.forras = 'helyi';
       helyi.aiHiba = (r && r.hiba) || null;
       helyi.aiUzenet = (r && r.uzenet) || '';
       profKiir(helyi);
+    });
     });
   }
 
@@ -681,6 +703,9 @@
     var ertes;
     if (r.forras === 'ai') {
       ertes = 'Ezt a leírásból becsültem meg' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
+      if (r.tablabolDb) {
+        ertes += '<b>' + r.tablabolDb + ' tételnél a tápérték a saját táblánkból jön</b>, nem becslésből. ';
+      }
       if (r.megjegyzes) { ertes += r.megjegyzes + ' '; }
     } else {
       ertes = 'Ezt a leírás szavaiból számoltam ki' + (profKepUrl ? ', nem a fotóból' : '') + '. ';

@@ -146,6 +146,23 @@ module.exports = async function handler(req, res) {
       continue;
     }
     if (r.status === 404 || r.status === 400) { utolso = r; continue; }   /* nincs ilyen modell */
+    /* Az ingyenes keret percenkent is korlatos: egy 429 nem hiba, hanem varakozas.
+       Egyszer ujraprobaljuk, utana oszinten megmondjuk, hogy ez a torlodas. */
+    if (r.status === 429 || r.status === 503) {
+      await new Promise((ok) => setTimeout(ok, 1800));
+      try {
+        r = await hiv(modell, kulcs, leiras);
+      } catch (e) {
+        r = { ok: false, status: 0, szoveg: String(e && e.message) };
+      }
+      if (r.status === 429 || r.status === 503) {
+        res.status(429).json({
+          hiba: 'torlodas',
+          uzenet: 'A becslo most tul sok kerest kapott. Probald ujra par masodperc mulva.',
+        });
+        return;
+      }
+    }
     if (!r.ok) {
       res.status(502).json({ hiba: 'gemini', status: r.status, uzenet: 'A becslo most nem elerheto.' });
       return;
