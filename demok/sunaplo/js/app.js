@@ -1720,7 +1720,8 @@
     /* Elso belepes ezen a keszuleken: a telefonon levo proba-naplo helyere a
        FIOK naploja kerul. Ezert nem toltjuk fel a demo-adatot egy valodi fiokba,
        es ezert latszik ugyanaz a naplo a masik keszuleken is. */
-    if (uj && szerver && window.FIOK && FIOK.belepve()) {
+    var elsoSzinkron = !(state.sync && state.sync.ota);
+    if (szerver && elsoSzinkron && window.FIOK && FIOK.belepve()) {
       state.days = {};
       state.weights = {};
       state.own = [];
@@ -1765,9 +1766,15 @@
     sor.hidden = false;
   }
 
+  function szinkronNullazas() {
+    state.sync = { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null };
+    tarol();
+  }
+
   function fiokBekot() {
     if (!window.FIOK) { return; }
     FIOK.figyel(function (allapot) {
+      if (allapot === 'kilepve' || allapot === 'lejart') { szinkronNullazas(); }
       if (allapot === 'szinkron-indul') { szinkronAllapot = 'Szinkronizálok...'; }
       else if (allapot === 'kesz') { szinkronAllapot = ''; }
       else if (allapot === 'offline') { szinkronAllapot = 'Most nem érem el a szervert, a napló a telefonon van meg.'; }
