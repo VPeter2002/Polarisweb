@@ -35,7 +35,9 @@
       badges: [],
       scans: 0,
       quests: { date: '', list: [] },
-      settings: { remEve: true, remStreak: true }
+      settings: { remEve: true, remStreak: true, wHide: false },
+      weights: {},
+      profile: null
     };
   }
 
@@ -45,6 +47,13 @@
       if (raw) { state = JSON.parse(raw); }
     } catch (e) { state = null; }
     if (!state || !state.goals) { state = defaultState(); seedDemo(); }
+    /* Older saved states are missing the newer keys. Fill them in, otherwise
+       the first render on an upgraded phone throws on undefined. */
+    if (!state.weights) { state.weights = {}; }
+    if (!state.settings) { state.settings = { remEve: true, remStreak: true }; }
+    if (typeof state.settings.wHide !== 'boolean') { state.settings.wHide = false; }
+    if (!state.own) { state.own = []; }
+    if (state.profile === undefined) { state.profile = null; }
     rollQuests();
   }
   function save() {
@@ -54,6 +63,7 @@
   /* Seed three weeks of plausible history so the stats screen has something
      to show on first run. Clearly demo data, not measured. */
   function seedDemo() {
+    seedWeights();
     var plan = [
       // offset: how many days back, ratio: fraction of the goal reached (0 = not logged)
       [34, 0.91], [33, 0], [32, 0.97], [31, 1.07], [30, 0.84], [29, 0.99], [28, 0],
@@ -95,6 +105,17 @@
   }
 
   /* ---------------- food helpers ---------------- */
+  /* Demo weights: a slow, uneven decline with gaps, so the chart has
+     something true-to-life to show on first run. Not measured data. */
+  function seedWeights() {
+    var terv = [34, 32, 31, 29, 27, 26, 24, 22, 21, 19, 17, 16, 14, 12, 11, 9, 7, 6, 4, 3, 1, 0];
+    var alap = 84.4;
+    terv.forEach(function (off, i) {
+      var zaj = [0.3, -0.1, 0.15, 0, -0.25, 0.1, -0.05, 0.2][i % 8];
+      state.weights[dayKey(-off)] = Math.round((alap - i * 0.11 + zaj) * 10) / 10;
+    });
+  }
+
   function allFoods() { return FOODS.concat(state.own); }
   function foodById(id) {
     var list = allFoods();
@@ -251,10 +272,16 @@
 
   /* ---------------- suni ---------------- */
   function suniSvg(mood) {
-    var tpl = $('tpl-suni');
-    var node = tpl.content.firstElementChild.cloneNode(true);
-    node.classList.add('is-' + mood);
-    return node;
+    return AUTH.suniSvg(mood, state.profile && state.profile.avatar);
+  }
+  function suniNev() {
+    return AUTH.avatarById(state.profile && state.profile.avatar).nev;
+  }
+  /* The avatar can change later, so the slots have to be re-filled, not kept. */
+  function refreshSuniSlots() {
+    document.querySelectorAll('.suni-slot').forEach(function (slot) { slot.innerHTML = ''; });
+    fillSuniSlots(document);
+    renderMa();
   }
   function fillSuniSlots(root) {
     (root || document).querySelectorAll('.suni-slot').forEach(function (slot) {
@@ -433,6 +460,7 @@
       li.innerHTML =
         '<span class="fl-main"><span class="fl-name">' + f.name + '</span>' +
         '<span class="fl-meta">' + meta.join('  ·  ') + '</span></span>' +
+        (f.recept ? '<span class="fl-tag">recept</span>' : '') +
         (f.code ? '<span class="fl-tag">kód</span>' : '') +
         '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>';
       li.addEventListener('click', function () { openAddSheet(f); });
@@ -466,7 +494,9 @@
     openSheet(
       '<h3>' + food.name + '</h3>' +
       '<p class="sheet-sub">' + (food.brand ? food.brand + '  ·  ' : '') +
-      food.kcal + ' kcal / 100 g' + (food.code ? '  ·  demó vonalkód' : '') + '</p>' +
+      food.kcal + ' kcal / 100 g' + (food.code ? '  ·  demó vonalkód' : '') +
+      (food.recept ? ('  ·  recept: ' + food.recept.tetelek.map(function (t) { return t.nev + ' ' + t.g + ' g'; }).join(', ') +
+        '  ·  ' + food.recept.keszG + ' g / ' + food.recept.adag + ' adag') : '') + '</p>' +
       '<div class="qty-row">' +
       '<button class="qty-btn" data-step="-10" type="button" aria-label="Kevesebb">-</button>' +
       '<span class="qty-wrap"><input class="inp qty-input" id="qtyInput" type="number" min="1" max="3000" value="' + defG + '" aria-label="Mennyiség grammban"><span class="qty-unit">g</span></span>' +
@@ -940,6 +970,7 @@
     $('sBest').textContent = bestStreak();
 
     drawWeekChart(days);
+    renderWeight();
     drawDonut();
     drawDiscipline();
   }
@@ -1057,8 +1088,328 @@
     });
   }
 
+  /* ---------------- sajat recept ---------------- */
+  function receptOsszeg(tetelek) {
+    var o = { kcal: 0, p: 0, c: 0, f: 0, g: 0 };
+    tetelek.forEach(function (t) {
+      var k = t.g / 100;
+      o.kcal += t.food.kcal * k;
+      o.p += t.food.p * k;
+      o.c += t.food.c * k;
+      o.f += t.food.f * k;
+      o.g += t.g;
+    });
+    return o;
+  }
+
+  function openReceptSheet() {
+    var tetelek = [];
+    var sulyNyult = false;
+
+    openSheet(
+      '<h3>Saját recept</h3>' +
+      '<p class="sheet-sub">Rakd össze a meglévő ételekből, grammra. Elmentem egy ételnek, és onnantól egy koppintás lesz, mint bármi más.</p>' +
+      '<label class="field"><span class="field-lab">A recept neve</span>' +
+      '<input class="inp" id="rcpName" type="text" placeholder="Nagyi rakott krumplija"></label>' +
+      '<p class="field-lab" style="margin-top:14px">Hozzávalók</p>' +
+      '<div class="rcp-list" id="rcpList"></div>' +
+      '<p class="rcp-ures" id="rcpUres">Még üres. Keress rá az első hozzávalóra.</p>' +
+      '<input class="inp" id="rcpQ" type="search" placeholder="Keress hozzávalót: tojás, rizs, tejföl..." autocomplete="off">' +
+      '<ul class="rcp-hits" id="rcpHits"></ul>' +
+      '<div class="field-row" style="margin-top:14px">' +
+      '<label class="field"><span class="field-lab">Kész étel súlya (g)</span>' +
+      '<input class="inp" id="rcpTotal" type="number" min="1" max="20000" value="0"></label>' +
+      '<label class="field"><span class="field-lab">Hány adag</span>' +
+      '<input class="inp" id="rcpPort" type="number" min="1" max="30" value="1"></label>' +
+      '</div>' +
+      '<div class="nutri-row" id="rcpNutri"></div>' +
+      '<p class="hint" id="rcpHint"></p>' +
+      '<button class="btn3d btn-wide" id="rcpSave" type="button">Recept mentése</button>'
+    );
+
+    function frissit() {
+      var o = receptOsszeg(tetelek);
+      if (!sulyNyult) { $('rcpTotal').value = Math.round(o.g); }
+      var suly = Math.max(1, +$('rcpTotal').value || Math.round(o.g) || 1);
+      var adag = Math.max(1, parseInt($('rcpPort').value, 10) || 1);
+      var adagG = Math.round(suly / adag);
+      var k = adagG / 100;
+
+      $('rcpUres').hidden = tetelek.length > 0;
+      $('rcpList').innerHTML = tetelek.map(function (t, i) {
+        return '<div class="rcp-row">' +
+          '<span class="rcp-nev"><b>' + t.food.name + '</b><span>' +
+          Math.round(t.food.kcal * t.g / 100) + ' kcal</span></span>' +
+          '<span class="rcp-g"><input class="inp" type="number" min="1" max="5000" value="' + t.g +
+          '" data-gidx="' + i + '" aria-label="' + t.food.name + ' grammban"></span>' +
+          '<button class="rcp-del" type="button" data-del="' + i + '" aria-label="Törlés">&#215;</button>' +
+          '</div>';
+      }).join('');
+
+      var per100 = suly > 0 ? 100 / suly : 0;
+      $('rcpNutri').innerHTML =
+        '<div class="nutri"><b>' + Math.round(o.kcal * per100 * k) + '</b><span>kcal / adag</span></div>' +
+        '<div class="nutri"><b>' + round1(o.p * per100 * k) + '</b><span>fehérje g</span></div>' +
+        '<div class="nutri"><b>' + round1(o.c * per100 * k) + '</b><span>szénhidrát g</span></div>' +
+        '<div class="nutri"><b>' + round1(o.f * per100 * k) + '</b><span>zsír g</span></div>';
+
+      var veszt = Math.round(o.g) - suly;
+      $('rcpHint').textContent = tetelek.length
+        ? ('Egész tál: ' + Math.round(o.kcal) + ' kcal, ' + Math.round(o.g) + ' g hozzávalóból. ' +
+          (veszt > 0 ? ('Sütés közben ' + veszt + ' g-ot számolsz veszteségnek, ') : (veszt < 0 ? ('A kész étel ' + (-veszt) + ' g-mal nehezebb, ') : '')) +
+          'egy adag ' + adagG + ' g.')
+        : '';
+
+      $('rcpList').querySelectorAll('[data-gidx]').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+          tetelek[+inp.dataset.gidx].g = Math.max(1, parseInt(inp.value, 10) || 1);
+          sulyNyult = false;
+          frissit();
+        });
+      });
+      $('rcpList').querySelectorAll('[data-del]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          tetelek.splice(+b.dataset.del, 1);
+          sulyNyult = false;
+          frissit();
+        });
+      });
+    }
+
+    function talalatok() {
+      var q = PROF.norm(($('rcpQ').value || '').trim());
+      var ul = $('rcpHits');
+      if (q.length < 2) { ul.innerHTML = ''; return; }
+      var hits = allFoods().filter(function (f) {
+        return PROF.norm(f.name).indexOf(q) !== -1;
+      }).slice(0, 8);
+      ul.innerHTML = hits.map(function (f, i) {
+        return '<li data-hit="' + i + '"><span>' + f.name + '</span>' +
+          '<span class="h-kcal">' + f.kcal + ' kcal / 100 g</span></li>';
+      }).join('') || '<li class="rcp-ures" style="cursor:default">Ezt még nem ismerem. Vedd fel saját ételként.</li>';
+      ul.querySelectorAll('[data-hit]').forEach(function (li) {
+        li.addEventListener('click', function () {
+          var f = hits[+li.dataset.hit];
+          tetelek.push({ food: f, g: f.serving ? f.serving.g : 100 });
+          $('rcpQ').value = '';
+          ul.innerHTML = '';
+          sulyNyult = false;
+          frissit();
+        });
+      });
+    }
+
+    $('rcpQ').addEventListener('input', talalatok);
+    $('rcpTotal').addEventListener('input', function () { sulyNyult = true; frissit(); });
+    $('rcpPort').addEventListener('input', frissit);
+
+    $('rcpSave').addEventListener('click', function () {
+      var nev = ($('rcpName').value || '').trim();
+      if (!nev) { toast('A recept nevével kezdd.'); $('rcpName').focus(); return; }
+      if (!tetelek.length) { toast('Legalább egy hozzávaló kell.'); return; }
+      var o = receptOsszeg(tetelek);
+      var suly = Math.max(1, +$('rcpTotal').value || Math.round(o.g));
+      var adag = Math.max(1, parseInt($('rcpPort').value, 10) || 1);
+      var per100 = 100 / suly;
+      var f = {
+        id: 'r' + Math.random().toString(36).slice(2, 8),
+        name: nev,
+        kcal: Math.round(o.kcal * per100),
+        p: round1(o.p * per100),
+        c: round1(o.c * per100),
+        f: round1(o.f * per100),
+        own: true,
+        serving: { label: '1 adag', g: Math.round(suly / adag) },
+        recept: {
+          keszG: suly,
+          adag: adag,
+          tetelek: tetelek.map(function (t) { return { id: t.food.id, nev: t.food.name, g: t.g }; })
+        }
+      };
+      state.own.push(f);
+      checkBadges();
+      save();
+      closeSheet();
+      curFilter = 'own';
+      $('chipRow').querySelectorAll('.chip').forEach(function (x) {
+        x.classList.toggle('is-on', x.dataset.filter === 'own');
+      });
+      renderFoodList();
+      toast('Recept mentve: ' + nev + '.');
+    });
+
+    frissit();
+    setTimeout(function () { var n = $('rcpName'); if (n) { n.focus(); } }, 60);
+  }
+
+  /* ---------------- testsuly ---------------- */
+  function kgTxt(n) { return (Math.round(n * 10) / 10).toFixed(1).replace('.', ','); }
+
+  function weightList() {
+    var out = [];
+    Object.keys(state.weights).forEach(function (k) {
+      var kg = +state.weights[k];
+      if (kg > 0) { out.push({ key: k, kg: kg, t: new Date(k + 'T12:00:00').getTime() }); }
+    });
+    out.sort(function (a, b) { return a.t - b.t; });
+    return out;
+  }
+
+  function weightDelta(list, napok) {
+    if (list.length < 2) { return null; }
+    var utolso = list[list.length - 1];
+    var hatar = utolso.t - napok * 86400000;
+    var ref = null;
+    for (var i = list.length - 2; i >= 0; i--) {
+      ref = list[i];
+      if (list[i].t <= hatar) { break; }
+    }
+    if (!ref) { return null; }
+    return { diff: utolso.kg - ref.kg, naprefr: Math.round((utolso.t - ref.t) / 86400000) };
+  }
+
+  function renderWeight() {
+    var list = weightList();
+    var hid = !!state.settings.wHide;
+    var eye = $('wEye');
+    eye.setAttribute('aria-pressed', hid ? 'true' : 'false');
+    eye.setAttribute('aria-label', hid ? 'Értékek megmutatása' : 'Értékek elrejtése');
+
+    /* An SVG element has no `hidden` IDL property (that lives on HTMLElement):
+       `svg.hidden = true` sets a JS field, the attribute never lands, and the
+       chart stays on screen while the code reads back `hidden === true`.
+       Measured 2026-12-17 on a screenshot. Set the attribute itself. */
+    if (hid) { $('weightChart').setAttribute('hidden', ''); } else { $('weightChart').removeAttribute('hidden'); }
+    $('wTakart').hidden = !hid;
+
+    if (hid) {
+      $('wNow').textContent = '* * *';
+      $('wUnit').hidden = true;
+      $('wDelta').hidden = true;
+      $('wNote').textContent = 'A rögzítés ilyenkor is megy, csak nem látszik a szám.';
+      return;
+    }
+    $('wUnit').hidden = false;
+
+    if (!list.length) {
+      $('wNow').textContent = '-';
+      $('wDelta').hidden = true;
+      $('wNote').textContent = 'Még nincs súlyod rögzítve. Egy adat is elég a kezdéshez.';
+      drawWeightChart([]);
+      return;
+    }
+
+    var utolso = list[list.length - 1];
+    $('wNow').textContent = kgTxt(utolso.kg);
+    var d = weightDelta(list, 7);
+    var dEl = $('wDelta');
+    if (d) {
+      dEl.hidden = false;
+      var jel = d.diff > 0 ? '+' : (d.diff < 0 ? '-' : '');
+      dEl.textContent = jel + kgTxt(Math.abs(d.diff)) + ' kg / ' + d.naprefr + ' nap';
+      dEl.className = 'w-delta' + (d.diff < -0.05 ? ' is-le' : (d.diff > 0.05 ? ' is-fel' : ''));
+    } else {
+      dEl.hidden = true;
+    }
+    var napja = Math.round((Date.now() - utolso.t) / 86400000);
+    $('wNote').textContent = 'Utolsó mérés: ' + (napja <= 0 ? 'ma' : (napja === 1 ? 'tegnap' : napja + ' napja')) +
+      '. Összesen ' + list.length + ' mérés.';
+    drawWeightChart(list.slice(-30));
+  }
+
+  function drawWeightChart(list) {
+    var svg = $('weightChart');
+    var W = 320, H = 170, L = 36, R = 310, T = 16, B = 132;
+    if (!list.length) {
+      svg.innerHTML = '<text class="w-empty" x="160" y="80" text-anchor="middle">Nincs még mérés</text>';
+      return;
+    }
+    var kgs = list.map(function (x) { return x.kg; });
+    var min = Math.min.apply(null, kgs), max = Math.max.apply(null, kgs);
+    if (max - min < 1) { var kozep = (max + min) / 2; min = kozep - 0.5; max = kozep + 0.5; }
+    var pad = (max - min) * 0.18;
+    min -= pad; max += pad;
+    var t0 = list[0].t, t1 = list[list.length - 1].t;
+    var span = Math.max(1, t1 - t0);
+    var X = function (t) { return list.length === 1 ? (L + R) / 2 : L + (t - t0) / span * (R - L); };
+    var Y = function (kg) { return B - (kg - min) / (max - min) * (B - T); };
+
+    var out = '';
+    [0, 0.5, 1].forEach(function (f) {
+      var y = T + f * (B - T);
+      out += '<line class="w-grid" x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + R + '" y2="' + y.toFixed(1) + '"/>';
+      out += '<text class="w-ax" x="4" y="' + (y + 4).toFixed(1) + '">' + kgTxt(max - f * (max - min)) + '</text>';
+    });
+
+    var pts = list.map(function (x) { return X(x.t).toFixed(1) + ',' + Y(x.kg).toFixed(1); });
+    if (list.length > 1) {
+      out += '<polygon class="w-area" points="' + X(t0).toFixed(1) + ',' + B + ' ' + pts.join(' ') + ' ' + X(t1).toFixed(1) + ',' + B + '"/>';
+      out += '<polyline class="w-line" points="' + pts.join(' ') + '"/>';
+    }
+    list.forEach(function (x, i) {
+      out += '<circle class="w-dot' + (i === list.length - 1 ? ' is-last' : '') + '" cx="' + X(x.t).toFixed(1) +
+        '" cy="' + Y(x.kg).toFixed(1) + '" r="' + (i === list.length - 1 ? 5 : 3.2) + '"/>';
+    });
+    var cim = function (t) {
+      var d = new Date(t);
+      return (d.getMonth() + 1) + '.' + d.getDate() + '.';
+    };
+    out += '<text class="w-ax" x="' + L + '" y="' + (B + 18) + '">' + cim(t0) + '</text>';
+    if (list.length > 1) {
+      out += '<text class="w-ax" x="' + R + '" y="' + (B + 18) + '" text-anchor="end">' + cim(t1) + '</text>';
+    }
+    out += '<text class="w-ax" x="160" y="' + (H - 6) + '" text-anchor="middle">' + list.length + ' mérés, kg</text>';
+    svg.innerHTML = out;
+  }
+
+  function openWeightSheet() {
+    var list = weightList();
+    var utolso = list.length ? list[list.length - 1].kg : 80;
+    var ma = dayKey(0);
+    var sorok = list.slice(-5).reverse().map(function (x) {
+      return '<div class="w-sor"><span>' + x.key + '</span><b>' + kgTxt(x.kg) + ' kg</b>' +
+        '<button class="w-torol" type="button" data-wdel="' + x.key + '">Törlés</button></div>';
+    }).join('');
+    openSheet(
+      '<h3>Súly rögzítése</h3>' +
+      '<p class="sheet-sub">Reggel, evés előtt a legösszehasonlíthatóbb. Egy nap egy érték: ha ma már rögzítettél, ez felülírja.</p>' +
+      '<div class="field-row">' +
+      '<label class="field"><span class="field-lab">Súly (kg)</span>' +
+      '<input class="inp" id="wInput" type="number" inputmode="decimal" step="0.1" min="25" max="350" value="' + utolso + '"></label>' +
+      '<label class="field"><span class="field-lab">Nap</span>' +
+      '<input class="inp" id="wDate" type="date" max="' + ma + '" value="' + ma + '"></label>' +
+      '</div>' +
+      '<button class="btn3d btn-wide" id="wSave" type="button">Mentés</button>' +
+      (sorok ? '<h3 style="margin-top:18px">Legutóbbiak</h3>' + sorok : '')
+    );
+    $('wSave').addEventListener('click', function () {
+      var kg = +$('wInput').value;
+      var nap = $('wDate').value || ma;
+      if (!(kg >= 25 && kg <= 350)) { toast('25 és 350 kg között fogadom el.'); return; }
+      if (nap > ma) { toast('Jövőbeli napra nem tudok súlyt írni.'); return; }
+      state.weights[nap] = Math.round(kg * 10) / 10;
+      save();
+      closeSheet();
+      renderWeight();
+      toast('Mentve: ' + kgTxt(kg) + ' kg.');
+    });
+    $('sheetBody').querySelectorAll('[data-wdel]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        delete state.weights[b.dataset.wdel];
+        save();
+        closeSheet();
+        renderWeight();
+        toast('Törölve.');
+      });
+    });
+  }
+
   /* ---------------- render: Profil ---------------- */
   function renderProfil() {
+    var pr = state.profile;
+    $('fiokNev').textContent = pr ? pr.nev : 'Nincs fiók';
+    $('fiokMail').textContent = pr ? pr.email : '-';
+    $('fiokKod').textContent = pr ? (suniNev() + ' a sünid, a kódod ' + pr.kod) : '';
     $('goalKcal').value = state.goals.kcal;
     $('goalP').value = state.goals.p;
     $('goalC').value = state.goals.c;
@@ -1107,6 +1458,16 @@
     if (!$('screen-celok').hidden) { renderCelok(); }
   }
 
+  function profilMentes(pr) {
+    var uj = !state.profile;
+    state.profile = pr;
+    save();
+    refreshSuniSlots();
+    renderAll();
+    renderProfil();
+    toast(uj ? ('Kész, ' + pr.nev + '. Innentől együtt eszünk.') : 'Mentve.');
+  }
+
   /* ---------------- init ---------------- */
   function init() {
     load();
@@ -1117,12 +1478,17 @@
     fillSuniSlots(document);
     renderAll();
 
+    if (!state.profile) {
+      AUTH.indit({ kesz: profilMentes });
+    }
+
     document.querySelectorAll('.tab').forEach(function (t) {
       t.addEventListener('click', function () { goScreen(t.dataset.screen); });
     });
     $('goLogBtn').addEventListener('click', function () { goScreen('naplo'); });
     $('scanBtn').addEventListener('click', openScanSheet);
     $('ownBtn').addEventListener('click', openOwnSheet);
+    $('rcpBtn').addEventListener('click', openReceptSheet);
     $('profBtn').addEventListener('click', openProfSheet);
     $('searchInput').addEventListener('input', renderFoodList);
     $('chipRow').querySelectorAll('.chip').forEach(function (c) {
@@ -1151,6 +1517,15 @@
     });
     $('remEve').addEventListener('change', function () { state.settings.remEve = $('remEve').checked; save(); });
     $('remStreak').addEventListener('change', function () { state.settings.remStreak = $('remStreak').checked; save(); });
+    $('wAdd').addEventListener('click', openWeightSheet);
+    $('wEye').addEventListener('click', function () {
+      state.settings.wHide = !state.settings.wHide;
+      save();
+      renderWeight();
+    });
+    $('fiokEdit').addEventListener('click', function () {
+      AUTH.indit({ profil: state.profile, szerkeszt: true, kesz: profilMentes });
+    });
     $('resetBtn').addEventListener('click', function () {
       state = defaultState(); seedDemo(); rollQuests(); save();
       renderAll(); renderProfil(); toast('Demó adatok visszaállítva.');

@@ -20,6 +20,62 @@
 </head>
 <body>
 
+<!-- ===== REGISZTRACIO (kapu) ===== -->
+<div class="gate" id="gate" hidden>
+  <div class="gate-box">
+    <div class="gate-dots" id="gateDots"></div>
+
+    <div id="gateStep1">
+      <div class="gate-head">
+        <span class="suni-slot" data-suni="happy"></span>
+      </div>
+      <h1>Szia, Bogáncs vagyok.</h1>
+      <p class="gate-sub">Ez a napló zárt kör: kóddal lehet belépni. A kódot attól kapod, aki meghívott.</p>
+      <div class="gate-kod" id="gateKod">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 1. karakter">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 2. karakter">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 3. karakter">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 4. karakter">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 5. karakter">
+        <input type="text" inputmode="latin" autocomplete="off" maxlength="1" aria-label="Kód 6. karakter">
+      </div>
+      <button class="btn3d btn-wide" id="gateKodGo" type="button">Tovább</button>
+      <p class="gate-lab">Demó: a kódot most a böngésző ellenőrzi, tehát ez még nem védelem. Éles körben a kód a szerveren ül.</p>
+    </div>
+
+    <div id="gateStep2" hidden>
+      <h1>Válassz sünit</h1>
+      <p class="gate-sub">Ő beszél veled minden nap. A Profilnál később is cserélheted.</p>
+      <div class="av-grid" id="gateAvatars"></div>
+      <p class="gate-lab">Választva: <b id="gateAvNev">Bogáncs</b></p>
+      <div class="gate-row">
+        <button class="btn3d btn-ghost" id="gateAvBack" type="button">Vissza</button>
+        <button class="btn3d" id="gateAvGo" type="button">Tovább</button>
+      </div>
+    </div>
+
+    <div id="gateStep3" hidden>
+      <h1>Hogy hívjalak?</h1>
+      <p class="gate-sub">Az e-mail címre később a süni üzenetei mennek: esti emlékeztető, heti összegzés. Most csak elmentem.</p>
+      <label class="field">
+        <span class="field-lab">Neved</span>
+        <input type="text" class="inp" id="gateNev" autocomplete="given-name" placeholder="A keresztneved">
+      </label>
+      <label class="field" style="margin-top:12px">
+        <span class="field-lab">E-mail cím</span>
+        <input type="email" class="inp" id="gateMail" autocomplete="email" inputmode="email" placeholder="nev@valami.hu">
+      </label>
+      <div class="gate-row">
+        <button class="btn3d btn-ghost" id="gateAdatBack" type="button">Vissza</button>
+        <button class="btn3d" id="gateGo" type="button">Kezdjük</button>
+      </div>
+      <p class="gate-lab">A cím ebben a demóban csak a saját telefonodon marad, levél még nem megy róla sehova.</p>
+    </div>
+
+    <p class="gate-err" id="gateErr" hidden></p>
+  </div>
+</div>
+
 <div class="app">
 
   <!-- ===== TOP BAR ===== -->
@@ -101,6 +157,7 @@
           Vonalkód
         </button>
         <button class="btn3d btn-ghost" id="ownBtn" type="button">Saját étel</button>
+        <button class="btn3d btn-ghost" id="rcpBtn" type="button">Saját recept</button>
       </div>
 
       <div class="search-wrap">
@@ -134,6 +191,27 @@
       <div class="chart-card">
         <svg class="chart" id="weekChart" viewBox="0 0 320 170" role="img" aria-label="Heti kalóriabevitel oszlopdiagram"></svg>
         <p class="chart-note"><span class="dot dot-goal"></span> a vonal a napi célod</p>
+      </div>
+
+      <h2 class="sec-label">Testsúly</h2>
+      <div class="chart-card" id="wCard">
+        <div class="w-head">
+          <div class="w-now">
+            <span class="w-num" id="wNow">-</span>
+            <span class="w-unit" id="wUnit">kg</span>
+            <span class="w-delta" id="wDelta"></span>
+          </div>
+          <button class="w-eye" id="wEye" type="button" aria-pressed="false" aria-label="Értékek elrejtése">
+            <svg viewBox="0 0 24 24" class="ico" aria-hidden="true"><path class="eye-open" d="M12 5C6.5 5 2.7 9.2 1.5 12c1.2 2.8 5 7 10.5 7s9.3-4.2 10.5-7c-1.2-2.8-5-7-10.5-7zm0 12a5 5 0 110-10 5 5 0 010 10zm0-2.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z"/><path class="eye-slash" d="M3.3 2.4L21.6 20.7l-1.4 1.4L1.9 3.8z"/></svg>
+          </button>
+        </div>
+        <svg class="chart" id="weightChart" viewBox="0 0 320 170" role="img" aria-label="Testsúly alakulása"></svg>
+        <div class="w-takart" id="wTakart" hidden>
+          <span>* * *</span>
+          <p>Az értékek el vannak rejtve. A szem ikonnal hozod vissza.</p>
+        </div>
+        <p class="chart-note" id="wNote"></p>
+        <button class="btn3d btn-wide" id="wAdd" type="button">Súly rögzítése</button>
       </div>
 
       <h2 class="sec-label">Makró megoszlás, 7 nap</h2>
@@ -182,6 +260,19 @@
 
     <!-- ===== PROFIL ===== -->
     <section class="screen" id="screen-profil" hidden>
+
+      <h2 class="sec-label">Fiók</h2>
+      <div class="form-card">
+        <div class="fiok-fej">
+          <span class="suni-slot sm" id="fiokSuni" data-suni="happy"></span>
+          <div class="fiok-adat">
+            <strong id="fiokNev">-</strong>
+            <span id="fiokMail">-</span>
+            <span class="fiok-kod" id="fiokKod"></span>
+          </div>
+        </div>
+        <button class="btn3d btn-ghost" id="fiokEdit" type="button">Adatok és süni módosítása</button>
+      </div>
 
       <h2 class="sec-label">Napi célok</h2>
       <div class="form-card">
@@ -281,6 +372,15 @@
     <path class="s-face" d="M34,66 C20,65 5,73 5,81 C5,88 16,92 29,90 C41,88 47,81 45,73 C44,69 40,66 34,66 Z"/>
     <ellipse class="s-nose" cx="8" cy="80" rx="5.2" ry="4.2"/>
     <ellipse class="s-blush" cx="31" cy="85" rx="5" ry="3"/>
+    <g class="a-leaf">
+      <path class="lf-stem" d="M70 31 C 70 24, 71 18, 74 12"/>
+      <path class="lf-blade" d="M74 11 C 64 8, 58 15, 60 24 C 69 26, 74 20, 74 11 Z"/>
+      <path class="lf-blade" d="M75 11 C 85 9, 91 16, 88 25 C 79 26, 75 20, 75 11 Z"/>
+    </g>
+    <g class="a-scarf">
+      <path class="sc-band" d="M37 85 C50 96 73 99 93 92 L96 101 C74 109 47 106 34 93 Z"/>
+      <path class="sc-end" d="M34 93 L45 98 L41 112 L30 106 Z"/>
+    </g>
     <g class="m-happy">
       <circle class="s-eye" cx="31" cy="75" r="3.4"/>
       <path class="s-mouth" d="M16 86 q6 5 12 1"/>
@@ -314,6 +414,7 @@
 <script src="/demok/sunaplo/js/data.js"></script>
 <script src="/demok/sunaplo/js/off.js"></script>
 <script src="/demok/sunaplo/js/prof.js"></script>
+<script src="/demok/sunaplo/js/auth.js"></script>
 <script src="/demok/sunaplo/js/app.js"></script>
 </body>
 </html>
