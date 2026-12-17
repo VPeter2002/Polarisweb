@@ -86,17 +86,45 @@ window.AI = (function () {
     return r;
   }
 
+  /* A telefon kamerajabol 3-6 MB-os kep jon, amibol a modellnek semmi haszna: a
+     hosszabb oldalt 768 pixelre huzzuk le es JPEG-kent kuldjuk. Igy a feltoltes is
+     gyors, es a kep utani szamla is tized akkora. */
+  function kepElokeszit(file) {
+    return new Promise(function (kesz) {
+      if (!file) { kesz(null); return; }
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () {
+        var max = 768;
+        var ar = Math.min(1, max / Math.max(img.width, img.height));
+        var w = Math.max(1, Math.round(img.width * ar));
+        var h = Math.max(1, Math.round(img.height * ar));
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        c.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        try {
+          var dataUrl = c.toDataURL('image/jpeg', 0.82);
+          kesz({ mime: 'image/jpeg', adat: dataUrl.split(',')[1] });
+        } catch (e) { kesz(null); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); kesz(null); };
+      img.src = url;
+    });
+  }
+
   /* Mindig teljesul: hiba eseten hiba-objektum, hogy a hivo visszaeshessen. */
-  function becsul(leiras, kereso) {
+  function becsul(leiras, kereso, kep) {
     return fetch(VEGPONT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ leiras: leiras })
+      body: JSON.stringify(kep ? { leiras: leiras, kep: kep } : { leiras: leiras })
     }).then(function (r) {
       return r.json().then(function (d) { return { st: r.status, d: d }; });
     }).then(function (x) {
       if (x.st === 200 && x.d && x.d.becsles) {
         var r = atalakit(x.d.becsles);
+        r.kepbol = !!x.d.kepbol;
         r.tetelek = tablahozIgazit(r.tetelek, kereso);
         return ujraOsszegez(r);
       }
@@ -106,5 +134,5 @@ window.AI = (function () {
     });
   }
 
-  return { becsul: becsul };
+  return { becsul: becsul, kepElokeszit: kepElokeszit };
 })();

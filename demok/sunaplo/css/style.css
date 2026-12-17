@@ -749,3 +749,19 @@ body.gate-open{overflow:hidden;}
   background:var(--leaf-soft);color:var(--leaf-dark);
   border:1px solid rgba(63,122,52,.18);vertical-align:1px;
 }
+
+/* --- a becsult mennyiseg atirhato a talalati soron (2026-12-17) --- */
+.prof-tetel .pt-g{
+  display:inline-flex;align-items:center;gap:4px;margin-top:3px;
+  font-size:11px;color:var(--ink-soft);
+}
+.prof-tetel .pt-g input{
+  width:62px;padding:3px 6px;border:1.5px solid var(--line-2);border-radius:8px;
+  background:var(--paper-2);font:inherit;font-size:12px;font-weight:700;color:var(--ink);
+  text-align:right;
+}
+.prof-tetel .pt-g input:focus{outline:2px solid var(--leaf);outline-offset:1px;border-color:var(--leaf);}
+/* A szamlalo nyilak mobilon csak helyet vesznek el. */
+.prof-tetel .pt-g input::-webkit-outer-spin-button,
+.prof-tetel .pt-g input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
+.prof-tetel .pt-g input[type=number]{-moz-appearance:textfield;}

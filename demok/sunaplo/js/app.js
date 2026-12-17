@@ -618,11 +618,13 @@
   }
 
   /* ---------------- Professzor Suni ----------------
-     A becsles a leirasbol keszul, kulcsszavakkal. A fotobol NEM olvasunk ki
-     semmit, es a felulet sem allitja, hogy olvasnank: az a kesobbi AI dolga. */
-  var profKepUrl = null;
+     A becsles a szerveren fut (AI), es a fotot is elkuldi, ha van. Ha a szerver
+     barmiert nem valaszol, a helyi szavas becsles ugrik be: az viszont tenylegesen
+     csak a leirast nezi, es a felulet ilyenkor ezt ki is mondja. */
+  var profKepUrl = null, profKepFile = null;
 
   function profKepTorol() {
+    profKepFile = null;
     if (profKepUrl) { URL.revokeObjectURL(profKepUrl); profKepUrl = null; }
     var el = $('profElonezet');
     if (el) { el.innerHTML = ''; }
@@ -656,12 +658,15 @@
     return null;
   }
 
-  function profBecsles(szoveg) {
+  function profBecsles(szoveg, kepFile) {
     var out = $('profOut');
-    out.innerHTML = '<div class="prof-eredmeny"><p class="prof-ertes">Gondolkodom rajta...</p></div>';
+    out.innerHTML = '<div class="prof-eredmeny"><p class="prof-ertes">' +
+      (kepFile ? 'Nézem a képet...' : 'Gondolkodom rajta...') + '</p></div>';
     /* Az alapanyag-tabla kell a nev-egyeztetéshez, de ha nem jon le, a becsles attol meg megy. */
     (window.USDA ? USDA.betolt() : Promise.resolve()).catch(function () {}).then(function () {
-    return AI.becsul(szoveg, tablaKereso).then(function (r) {
+      return AI.kepElokeszit(kepFile);
+    }).then(function (kep) {
+    return AI.becsul(szoveg, tablaKereso, kep).then(function (r) {
       if (r && !r.hiba && r.allapot !== 'nincs') { profKiir(r); return; }
       var helyi = PROF.becsul(szoveg);
       helyi.forras = 'helyi';
@@ -674,6 +679,8 @@
 
   function profKiir(r) {
     var out = $('profOut');
+    var ta = $('profTa');
+    var szovegVolt = !!(ta && ta.value.trim());
     if (r.allapot === 'nincs') {
       out.innerHTML =
         '<div class="prof-eredmeny">' +
@@ -687,11 +694,14 @@
       return;
     }
 
-    var sorok = r.tetelek.map(function (t) {
-      return '<div class="prof-tetel">' +
-        '<span class="pt-nev">' + t.nev + '<i>' + t.g + ' g</i></span>' +
+    var sorok = r.tetelek.map(function (t, i) {
+      return '<div class="prof-tetel" data-sor="' + i + '">' +
+        '<span class="pt-nev">' + t.nev +
+        '<label class="pt-g"><input type="number" inputmode="numeric" min="1" max="5000" step="5" ' +
+        'value="' + t.g + '" data-g="' + i + '" aria-label="' + t.nev + ' mennyisége grammban"> g</label>' +
+        '</span>' +
         profJel(t.biztos) +
-        '<span class="pt-k">' + t.kcal + ' kcal</span>' +
+        '<span class="pt-k" data-k="' + i + '">' + t.kcal + ' kcal</span>' +
         '</div>';
     }).join('');
 
@@ -702,7 +712,9 @@
 
     var ertes;
     if (r.forras === 'ai') {
-      ertes = 'Ezt a leírásból becsültem meg' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
+      ertes = r.kepbol
+        ? 'Ezt a fotóból becsültem meg' + (szovegVolt ? ' a leírásoddal együtt' : '') + '. '
+        : 'Ezt a leírásból becsültem meg' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
       if (r.tablabolDb) {
         ertes += '<b>' + r.tablabolDb + ' tételnél a tápérték a saját táblánkból jön</b>, nem becslésből. ';
       }
@@ -717,7 +729,8 @@
     if (r.nemErtett.length) {
       ertes += 'Ezeket kihagytam: ' + r.nemErtett.join(', ') + '. ';
     }
-    ertes += 'Ha félreértettem, írd át a leírást, vagy vedd fel kézzel.';
+    ertes += 'A grammokat át tudod írni a soroknál, a kalória azonnal követi. ' +
+      'Ha a tételt értettem félre, írd át a leírást, vagy vedd fel kézzel.';
 
     out.innerHTML =
       '<div class="prof-eredmeny">' +
@@ -728,6 +741,48 @@
       '<button class="btn3d btn-wide" id="profAdd" type="button">Beírom a naplóba</button>' +
       '<p class="prof-ertes">' + ertes + '</p>' +
       '</div>';
+
+    /* A becsult mennyiseg atirhato: a modell (vagy a szavas becsles) tippel, a tanyer
+       viszont a felhasznalo elott van. A 100 grammos ertek a food objektumban ul, tehat
+       az atszamolas pontos, nem aranyositas a korabbi kerekitett szambol. */
+    function sorFrissit(i) {
+      var t = r.tetelek[i];
+      var f = t.food || {};
+      var k = t.g / 100;
+      t.kcal = Math.round((f.kcal || 0) * k);
+      t.p = round1((f.p || 0) * k);
+      t.c = round1((f.c || 0) * k);
+      t.f = round1((f.f || 0) * k);
+      var cel = out.querySelector('[data-k="' + i + '"]');
+      if (cel) { cel.textContent = t.kcal + ' kcal'; }
+      var o = { kcal: 0, p: 0, c: 0, f: 0 };
+      r.tetelek.forEach(function (x) { o.kcal += x.kcal; o.p += x.p; o.c += x.c; o.f += x.f; });
+      r.ossze = { kcal: o.kcal, p: round1(o.p), c: round1(o.c), f: round1(o.f) };
+      var sum = out.querySelector('.prof-sum');
+      if (sum) {
+        sum.innerHTML = '<b>' + r.ossze.kcal + ' kcal</b><small>F ' + r.ossze.p +
+          ' g · Sz ' + r.ossze.c + ' g · Zs ' + r.ossze.f + ' g</small>';
+      }
+    }
+
+    out.querySelectorAll('[data-g]').forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        var i = +inp.dataset.g;
+        var ertek = parseInt(inp.value, 10);
+        if (!(ertek > 0)) { return; }                 /* ures mezo kozben ne ugraljon */
+        r.tetelek[i].g = Math.min(5000, ertek);
+        r.tetelek[i].biztos = 'pontos';               /* amit a felhasznalo ir be, az nem tipp */
+        var jel = out.querySelectorAll('.prof-tetel')[i];
+        if (jel) {
+          var j = jel.querySelector('.pt-jel');
+          if (j) { j.className = 'pt-jel pt-pontos'; j.textContent = 'megadtad'; }
+        }
+        sorFrissit(i);
+      });
+      inp.addEventListener('blur', function () {
+        if (!(parseInt(inp.value, 10) > 0)) { inp.value = r.tetelek[+inp.dataset.g].g; }
+      });
+    });
 
     out.querySelectorAll('[data-meal]').forEach(function (b) {
       b.addEventListener('click', function () {
@@ -743,6 +798,7 @@
 
   function openProfSheet() {
     profKepUrl = null;
+    profKepFile = null;
     openSheet(
       '<h3>Professzor Süni</h3>' +
       '<div class="prof-head">' +
@@ -765,13 +821,13 @@
     function kepValaszt(file) {
       if (!file) { return; }
       profKepTorol();
+      profKepFile = file;
       profKepUrl = URL.createObjectURL(file);
       $('profElonezet').innerHTML =
         '<div class="prof-elonezet"><img src="' + profKepUrl + '" alt="A lefotózott étel">' +
         '<button type="button" id="profKepX" aria-label="Fotó eldobása">×</button></div>' +
-        '<p class="prof-ertes">A képet látom, de olvasni még nem tudom: ' +
-        '<b>a felismerés a mesterséges intelligencia dolga lesz.</b> ' +
-        'Addig írd le pár szóval, mi van rajta, és abból számolok.</p>';
+        '<p class="prof-ertes">Megnézem a képet, és abból becsülök. ' +
+        'Ha írsz mellé pár szót, pontosabb leszek.</p>';
       $('profKepX').addEventListener('click', profKepTorol);
     }
 
@@ -782,16 +838,13 @@
 
     $('profGo').addEventListener('click', function () {
       var szoveg = $('profTa').value.trim();
-      if (!szoveg) {
+      if (!szoveg && !profKepFile) {
         $('profOut').innerHTML =
           '<div class="prof-eredmeny"><p class="prof-ertes">' +
-          (profKepUrl
-            ? '<b>Csak a fotóból még nem megy.</b> A képfelismerés az AI dolga lesz. Írd le pár szóval, mi van a képen.'
-            : 'Írd le pár szóval, mit ettél, és megbecsülöm.') +
-          '</p></div>';
+          'Írd le pár szóval, mit ettél, vagy mutass egy képet.</p></div>';
         return;
       }
-      profBecsles(szoveg);
+      profBecsles(szoveg, profKepFile);
     });
 
     setTimeout(function () { var t = $('profTa'); if (t) { t.focus(); } }, 60);

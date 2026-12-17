@@ -23,21 +23,33 @@ const MODELLEK = [
 const MAX_HOSSZ = 400;
 const NAPI_MAX = 150;
 const IP_MAX = 25;
+/* A kep tobbe kerul, mint a szoveg, ezert sajat, szukebb keretet kap, es a merete is
+   korlatos. A kliens 768 pixelre kicsinyitve kuldi, ami bven eleg egy tanyerhoz. */
+const KEP_MAX_BAJT = 1500000;
+const KEP_NAPI_MAX = 60;
+const KEP_IP_MAX = 12;
+const KEP_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
-let napiSzamlalo = { nap: '', ossz: 0, ipk: {} };
+let napiSzamlalo = { nap: '', ossz: 0, ipk: {}, kep: 0, kepIpk: {} };
 let mukodoModell = null;
 
 function maNap() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function keretOk(ip) {
+function keretOk(ip, vanKep) {
   const nap = maNap();
-  if (napiSzamlalo.nap !== nap) { napiSzamlalo = { nap, ossz: 0, ipk: {} }; }
+  if (napiSzamlalo.nap !== nap) { napiSzamlalo = { nap, ossz: 0, ipk: {}, kep: 0, kepIpk: {} }; }
   if (napiSzamlalo.ossz >= NAPI_MAX) { return 'napi'; }
   if ((napiSzamlalo.ipk[ip] || 0) >= IP_MAX) { return 'ip'; }
+  if (vanKep && napiSzamlalo.kep >= KEP_NAPI_MAX) { return 'kep-napi'; }
+  if (vanKep && (napiSzamlalo.kepIpk[ip] || 0) >= KEP_IP_MAX) { return 'kep-ip'; }
   napiSzamlalo.ossz += 1;
   napiSzamlalo.ipk[ip] = (napiSzamlalo.ipk[ip] || 0) + 1;
+  if (vanKep) {
+    napiSzamlalo.kep += 1;
+    napiSzamlalo.kepIpk[ip] = (napiSzamlalo.kepIpk[ip] || 0) + 1;
+  }
   return null;
 }
 
@@ -80,17 +92,23 @@ const UTASITAS = [
   'A tételnevek és a megjegyzés HELYES MAGYAR HELYESÍRÁSSAL, ékezetekkel íródjanak.',
   'Soha ne használj gondolatjelet, csak sima kötőjelet.',
   'Ha a szöveg egyáltalán nem ételről szól, a tételek tömb legyen üres.',
+  'Ha kapsz fényképet, az a tányér, amit a felhasználó megevett: abból dolgozz, és a szöveget kiegészítésnek vedd.',
+  'A fényképnél a méretarányt a tányér, az evőeszköz vagy a pohár alapján becsüld meg, és a "biztos" mező ilyenkor legfeljebb kozepes legyen.',
+  'Amit a képen nem tudsz azonosítani, azt mondd meg a nemErtett tömbben, ne találj ki helyette ételt.',
 ].join(' ');
 
-async function hiv(modell, kulcs, leiras) {
+async function hiv(modell, kulcs, leiras, kep) {
   const url = 'https://generativelanguage.googleapis.com/v1beta/models/'
     + encodeURIComponent(modell) + ':generateContent';
+  const reszek = [];
+  if (kep) { reszek.push({ inlineData: { mimeType: kep.mime, data: kep.adat } }); }
+  reszek.push({ text: leiras });
   const valasz = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', 'x-goog-api-key': kulcs },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: UTASITAS }] },
-      contents: [{ role: 'user', parts: [{ text: leiras }] }],
+      contents: [{ role: 'user', parts: reszek }],
       generationConfig: { responseMimeType: 'application/json', responseSchema: SEMA },
     }),
   });
@@ -117,21 +135,35 @@ module.exports = async function handler(req, res) {
     try { test = JSON.parse(test); } catch (e) { test = {}; }
   }
   const leiras = String((test && test.leiras) || '').trim();
-  if (!leiras) { res.status(400).json({ hiba: 'ures', uzenet: 'Ird le, mit ettel.' }); return; }
+  const kepBe = test && test.kep;
+  let kep = null;
+  if (kepBe && kepBe.adat) {
+    if (KEP_MIME.indexOf(String(kepBe.mime)) === -1) {
+      res.status(400).json({ hiba: 'kep-tipus', uzenet: 'Csak jpg, png vagy webp kep mehet.' });
+      return;
+    }
+    if (String(kepBe.adat).length > KEP_MAX_BAJT) {
+      res.status(413).json({ hiba: 'kep-meret', uzenet: 'Ez a kep tul nagy. Probald ujra kisebb felbontassal.' });
+      return;
+    }
+    kep = { mime: String(kepBe.mime), adat: String(kepBe.adat) };
+  }
+  if (!leiras && !kep) { res.status(400).json({ hiba: 'ures', uzenet: 'Ird le, mit ettel, vagy kuldj egy kepet.' }); return; }
   if (leiras.length > MAX_HOSSZ) {
     res.status(400).json({ hiba: 'hosszu', uzenet: 'Ennel rovidebben ird le, legfeljebb ' + MAX_HOSSZ + ' karakter.' });
     return;
   }
 
   const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || 'ismeretlen';
-  const keret = keretOk(ip);
+  const keret = keretOk(ip, !!kep);
   if (keret) {
-    res.status(429).json({
-      hiba: 'keret',
-      uzenet: keret === 'ip'
-        ? 'Mara elfogyott a becslesi kereted. Holnap ujra megy, addig a szavas becsles dolgozik.'
-        : 'Ma sokan hasznaltak a becslot. A szavas becsles tovabbra is megy.',
-    });
+    const uzenetek = {
+      ip: 'Mara elfogyott a becslesi kereted. Holnap ujra megy, addig a szavas becsles dolgozik.',
+      napi: 'Ma sokan hasznaltak a becslot. A szavas becsles tovabbra is megy.',
+      'kep-ip': 'Mara elfogyott a fotos becslesi kereted. Ird le szoval, azt tovabbra is megbecsulom.',
+      'kep-napi': 'Ma sok fotos becsles ment el. Irj inkabb szoveget, azt most is vallalom.',
+    };
+    res.status(429).json({ hiba: 'keret', uzenet: uzenetek[keret] || uzenetek.napi });
     return;
   }
 
@@ -140,7 +172,7 @@ module.exports = async function handler(req, res) {
   for (const modell of sorrend) {
     let r;
     try {
-      r = await hiv(modell, kulcs, leiras);
+      r = await hiv(modell, kulcs, leiras || 'Mi van a tanyeron?', kep);
     } catch (e) {
       utolso = { status: 0, szoveg: String(e && e.message) };
       continue;
@@ -151,7 +183,7 @@ module.exports = async function handler(req, res) {
     if (r.status === 429 || r.status === 503) {
       await new Promise((ok) => setTimeout(ok, 1800));
       try {
-        r = await hiv(modell, kulcs, leiras);
+        r = await hiv(modell, kulcs, leiras || 'Mi van a tanyeron?', kep);
       } catch (e) {
         r = { ok: false, status: 0, szoveg: String(e && e.message) };
       }
@@ -180,7 +212,7 @@ module.exports = async function handler(req, res) {
       return;
     }
     mukodoModell = modell;
-    res.status(200).json({ ok: true, modell, becsles });
+    res.status(200).json({ ok: true, modell, kepbol: !!kep, becsles });
     return;
   }
 
