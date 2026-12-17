@@ -1748,13 +1748,16 @@
   var szinkronAllapot = '';
 
   function fiokKiir() {
-    var all = $('fiokAllapot'), sor = $('fiokSor');
+    var all = $('fiokAllapot'), sor = $('fiokSor'), sorKi = $('fiokSorKi');
     if (!all || !window.FIOK) { return; }
     if (!FIOK.belepve()) {
-      all.textContent = 'Nem vagy belépve, a napló csak ezen a készüléken él. Bogáncs levelet sem tud küldeni.';
+      all.textContent = szinkronAllapot ||
+        'Nem vagy belépve, a napló csak ezen a készüléken él. Bogáncs levelet sem tud küldeni.';
       sor.hidden = true;
+      if (sorKi) { sorKi.hidden = false; }
       return;
     }
+    if (sorKi) { sorKi.hidden = true; }
     var a = FIOK.adat();
     var ota = state.sync && state.sync.ota ? new Date(state.sync.ota) : null;
     var mikor = ota
@@ -1778,7 +1781,10 @@
       if (allapot === 'szinkron-indul') { szinkronAllapot = 'Szinkronizálok...'; }
       else if (allapot === 'kesz') { szinkronAllapot = ''; }
       else if (allapot === 'offline') { szinkronAllapot = 'Most nem érem el a szervert, a napló a telefonon van meg.'; }
-      else if (allapot === 'lejart') { szinkronAllapot = 'Lejárt a belépés, lépj be újra.'; }
+      else if (allapot === 'lejart') {
+        szinkronAllapot = 'A belépésed már nem él (lejárt, vagy törölték a fiókot). Lépj be újra.';
+        toast('Kiléptetett a szerver. A Profil lapon tudsz újra belépni.');
+      }
       fiokKiir();
     });
     if ($('fiokSzinkron')) {
@@ -1786,6 +1792,12 @@
         FIOK.szinkron(state, szinkronAtvezet).then(function (r) {
           toast(r.ok ? 'Szinkron kész.' : 'Most nem sikerült, később újra próbálom.');
         });
+      });
+    }
+    if ($('fiokBelep')) {
+      $('fiokBelep').addEventListener('click', function () {
+        szinkronAllapot = '';
+        AUTH.indit({ profil: state.profile, szerkeszt: true, kesz: profilMentes });
       });
     }
     if ($('fiokKilep')) {
