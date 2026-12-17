@@ -67,13 +67,15 @@ const SEMA = {
 };
 
 const UTASITAS = [
-  'Magyar etelnaplo asszisztens vagy. A felhasznalo leirja, mit evett, te pedig tetelekre bontod.',
-  'Minden tetelhez add meg a becsult tomeget grammban, es a 100 grammra vonatkozo energiat es makrokat.',
-  'A magyar konyha adagmereteit hasznald (egy szelet kenyer 50 g, egy kozepes tojas 55 g, egy adag rakott krumpli 350 g).',
-  'A "biztos" mezo: pontos, ha a felhasznalo megadta a mennyiseget; kozepes, ha szokasos adagbol szamoltad; durva, ha tippelned kellett.',
-  'Amit nem tudsz etelkent ertelmezni, azt tedd a nemErtett tombbe, ne talalj ki hozza erteket.',
-  'A megjegyzes egyetlen rovid magyar mondat arrol, hol a legnagyobb a bizonytalansag. Ne hasznalj gondolatjelet.',
-  'Ha a szoveg egyaltalan nem etelrol szol, a tetelek tomb legyen ures.',
+  'Magyar ételnapló asszisztens vagy. A felhasználó leírja, mit evett, te pedig tételekre bontod.',
+  'Minden tételhez add meg a becsült tömeget grammban, és a 100 grammra vonatkozó energiát és makrókat.',
+  'A magyar konyha adagméreteit használd: egy szelet kenyér 50 g, egy közepes tojás 55 g, egy adag rakott krumpli 350 g.',
+  'A "biztos" mező: pontos, ha a felhasználó megadta a mennyiséget; kozepes, ha szokásos adagból számoltad; durva, ha tippelned kellett.',
+  'Amit nem tudsz ételként értelmezni, azt tedd a nemErtett tömbbe, és ne találj ki hozzá értéket.',
+  'A megjegyzés egyetlen rövid magyar mondat arról, hol a legnagyobb a bizonytalanság.',
+  'A tételnevek és a megjegyzés HELYES MAGYAR HELYESÍRÁSSAL, ékezetekkel íródjanak.',
+  'Soha ne használj gondolatjelet, csak sima kötőjelet.',
+  'Ha a szöveg egyáltalán nem ételről szól, a tételek tömb legyen üres.',
 ].join(' ');
 
 async function hiv(modell, kulcs, leiras) {
