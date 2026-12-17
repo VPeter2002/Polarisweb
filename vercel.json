@@ -5,6 +5,10 @@
     {
       "path": "/api/naptar/emlekezteto",
       "schedule": "0 7 * * *"
+    },
+    {
+      "path": "/api/suni/emlekezteto",
+      "schedule": "0 18 * * *"
     }
   ]
 }
