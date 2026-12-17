@@ -421,6 +421,7 @@
 
     if (curFilter === 'own') { list = state.own.slice(); }
     if (curFilter === 'barcode') { list = list.filter(function (f) { return f.code; }); }
+    if (curFilter === 'alapanyag') { list = []; }
     if (curFilter === 'recent') {
       var seen = {}, out = [];
       Object.keys(state.days).sort().reverse().forEach(function (k) {
@@ -434,7 +435,14 @@
       list = list.filter(function (f) {
         return f.name.toLowerCase().indexOf(q) > -1 || (f.brand || '').toLowerCase().indexOf(q) > -1;
       });
-      /* A sajat/magyar reteg megy elol, utana a bolti csomag (lustan betoltve). */
+      /* A sajat/magyar reteg megy elol, utana az alapanyagok, vegul a bolti csomag. */
+      if (curFilter === 'all' || curFilter === 'alapanyag') {
+        if (!USDA.allapot().betoltve) {
+          USDA.betolt().then(function () { renderFoodList(); });
+        } else {
+          USDA.keres(q, curFilter === 'alapanyag' ? 60 : 20).forEach(function (f) { list.push(f); });
+        }
+      }
       if (curFilter === 'all' || curFilter === 'barcode') {
         if (!OFF.allapot().betoltve) {
           OFF.betolt().then(function () { renderFoodList(); });
@@ -455,13 +463,17 @@
       li.tabIndex = 0;
       var meta = [];
       if (f.brand) { meta.push(f.brand); }
+      if (f.src === 'usda' && f.eredeti && f.eredeti !== f.name) { meta.push(f.eredeti); }
       if (f.serving) { meta.push(f.serving.label + ' = ' + f.serving.g + ' g'); }
-      meta.push(f.kcal + ' kcal / 100 g');
+      /* A jobb oldali oszlop adagos tetelnel adagra szamol, adag nelkul viszont ugyanazt
+         a 100 grammos szamot mutatna, mint a meta sor: ott ne ismetlodjon. */
+      if (f.serving) { meta.push(f.kcal + ' kcal / 100 g'); }
       li.innerHTML =
         '<span class="fl-main"><span class="fl-name">' + f.name + '</span>' +
         '<span class="fl-meta">' + meta.join('  ·  ') + '</span></span>' +
         (f.recept ? '<span class="fl-tag">recept</span>' : '') +
         (f.code ? '<span class="fl-tag">kód</span>' : '') +
+        (f.src === 'usda' ? '<span class="fl-tag">alapanyag</span>' : '') +
         '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>';
       li.addEventListener('click', function () { openAddSheet(f); });
       li.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { openAddSheet(f); } });
@@ -622,12 +634,29 @@
     return '<span class="pt-jel pt-durva">tippeltem</span>';
   }
 
+  /* Eloszor az AI (szerveren fut, kulcs nelkul a bongeszoben), es ha az barmiert
+     nem jon ossze, a helyi szavas becsles valaszol. A felhasznalo mindig megtudja,
+     melyik szolalt meg, mert a ketto pontossaga nem ugyanaz. */
+  function profBecsles(szoveg) {
+    var out = $('profOut');
+    out.innerHTML = '<div class="prof-eredmeny"><p class="prof-ertes">Gondolkodom rajta...</p></div>';
+    AI.becsul(szoveg).then(function (r) {
+      if (r && !r.hiba && r.allapot !== 'nincs') { profKiir(r); return; }
+      var helyi = PROF.becsul(szoveg);
+      helyi.forras = 'helyi';
+      helyi.aiHiba = (r && r.hiba) || null;
+      helyi.aiUzenet = (r && r.uzenet) || '';
+      profKiir(helyi);
+    });
+  }
+
   function profKiir(r) {
     var out = $('profOut');
     if (r.allapot === 'nincs') {
       out.innerHTML =
         '<div class="prof-eredmeny">' +
         '<p class="prof-ertes"><b>Ebből nem tudtam tételt kirakni.</b> ' +
+        (r.aiUzenet ? r.aiUzenet + ' ' : '') +
         (r.nemErtett.length
           ? 'Ezeket a szavakat nem ismerem: ' + r.nemErtett.join(', ') + '. '
           : 'Írj bele egy ételnevet, például „rakott krumpli” vagy „két szelet kenyér”. ') +
@@ -649,8 +678,14 @@
         m.id + '" type="button">' + m.name + '</button>';
     }).join('') + '</div>';
 
-    var ertes = 'Ezt a leírás szavaiból számoltam ki' +
-      (profKepUrl ? ', nem a fotóból' : '') + '. ';
+    var ertes;
+    if (r.forras === 'ai') {
+      ertes = 'Ezt a leírásból becsültem meg' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
+      if (r.megjegyzes) { ertes += r.megjegyzes + ' '; }
+    } else {
+      ertes = 'Ezt a leírás szavaiból számoltam ki' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
+      if (r.aiUzenet) { ertes += '<b>' + r.aiUzenet + '</b> '; }
+    }
     if (r.durvaDb > 0) {
       ertes += '<b>' + r.durvaDb + ' tételnél a mennyiséget én tippeltem meg</b>, mert nem írtad oda. ';
     }
@@ -731,7 +766,7 @@
           '</p></div>';
         return;
       }
-      profKiir(PROF.becsul(szoveg));
+      profBecsles(szoveg);
     });
 
     setTimeout(function () { var t = $('profTa'); if (t) { t.focus(); } }, 60);
@@ -1183,8 +1218,16 @@
       var hits = allFoods().filter(function (f) {
         return PROF.norm(f.name).indexOf(q) !== -1;
       }).slice(0, 8);
+      if (hits.length < 8) {
+        if (!USDA.allapot().betoltve) {
+          USDA.betolt().then(function () { talalatok(); });
+        } else {
+          USDA.keres(q, 8 - hits.length).forEach(function (f) { hits.push(f); });
+        }
+      }
       ul.innerHTML = hits.map(function (f, i) {
-        return '<li data-hit="' + i + '"><span>' + f.name + '</span>' +
+        var cimke = f.src === 'usda' ? ' <span class="h-src">alapanyag</span>' : '';
+        return '<li data-hit="' + i + '"><span>' + f.name + cimke + '</span>' +
           '<span class="h-kcal">' + f.kcal + ' kcal / 100 g</span></li>';
       }).join('') || '<li class="rcp-ures" style="cursor:default">Ezt még nem ismerem. Vedd fel saját ételként.</li>';
       ul.querySelectorAll('[data-hit]').forEach(function (li) {
@@ -1437,7 +1480,7 @@
       t.classList.toggle('is-on', t.dataset.screen === name);
     });
     window.scrollTo(0, 0);
-    if (name === 'naplo') { renderFoodList(); }
+    if (name === 'naplo') { renderFoodList(); chipFadeFrissit(); }
     if (name === 'stat') { renderStat(); }
     if (name === 'celok') { renderCelok(); }
     if (name === 'profil') { renderProfil(); }
@@ -1469,6 +1512,16 @@
   }
 
   /* ---------------- init ---------------- */
+  /* A szurosor gorgetheto, ha nem fer ki: jelezzuk is, kulonben az utolso szuro rejtve marad. */
+  function chipFadeFrissit() {
+    var r = $('chipRow');
+    /* Rejtett lapon minden meret 0, tehat ott a kerdes nem eldontheto: ilyenkor ne
+       dontsunk. Ezert hivja a goScreen is, nem csak az init. */
+    if (!r || !r.clientWidth) { return; }
+    var tovabb = r.scrollWidth - r.clientWidth - r.scrollLeft > 4;
+    r.classList.toggle('van-tovabb', tovabb);
+  }
+
   function init() {
     load();
     settleQuests();
@@ -1491,6 +1544,8 @@
     $('rcpBtn').addEventListener('click', openReceptSheet);
     $('profBtn').addEventListener('click', openProfSheet);
     $('searchInput').addEventListener('input', renderFoodList);
+    $('chipRow').addEventListener('scroll', chipFadeFrissit);
+    window.addEventListener('resize', chipFadeFrissit);
     $('chipRow').querySelectorAll('.chip').forEach(function (c) {
       c.addEventListener('click', function () {
         $('chipRow').querySelectorAll('.chip').forEach(function (x) { x.classList.remove('is-on'); });

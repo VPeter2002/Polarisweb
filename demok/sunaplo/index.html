@@ -166,14 +166,15 @@
 
       <div class="chiprow" id="chipRow">
         <button class="chip is-on" data-filter="all" type="button">Mind</button>
-        <button class="chip" data-filter="recent" type="button">Legutóbbi</button>
+        <button class="chip" data-filter="recent" type="button">Utóbbi</button>
         <button class="chip" data-filter="own" type="button">Sajátok</button>
-        <button class="chip" data-filter="barcode" type="button">Vonalkódos</button>
+        <button class="chip" data-filter="barcode" type="button">Vonalkód</button>
+        <button class="chip" data-filter="alapanyag" type="button">Alapanyagok</button>
       </div>
 
       <ul class="foodlist" id="foodList"></ul>
       <p class="empty" id="foodEmpty" hidden>Ezt még nem ismerem. Vedd fel saját ételként, és onnantól tudni fogom.</p>
-      <p class="forras-sor">A bolti termékek adata az <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Factsből</a> származik, ODbL licenc alatt. A magyar fogások és a sajátjaid nem onnan jönnek.</p>
+      <p class="forras-sor">A bolti termékek adata az <a href="https://world.openfoodfacts.org/" target="_blank" rel="noopener">Open Food Factsből</a> származik, ODbL 1.0 licenc alatt. Az innen leszűrt, magyar termékeket tartalmazó táblánk maga is ODbL 1.0 alatt áll, és ugyanilyen feltételekkel továbbadható: <a href="/demok/sunaplo/data/off-hu.json">off-hu.json</a>. Az alapanyagok a <a href="https://fdc.nal.usda.gov/" target="_blank" rel="noopener">USDA FoodData Centralból</a> jönnek, az közkincs (CC0 1.0): <a href="/demok/sunaplo/data/usda-alap.json">usda-alap.json</a>. A magyar fogások és a sajátjaid egyik adatbázisból sem jönnek.</p>
 
     </section>
 
@@ -314,7 +315,7 @@
 
       <h2 class="sec-label">Az adatokról</h2>
       <div class="form-card">
-        <p class="hint">Ez a változat demó adatokkal fut, a böngésző tárolójában. Az éles adatbázis az Open Food Facts magyar részhalmaza lesz vonalkódhoz, az USDA FoodData Central az alapanyagokhoz, és a saját recepttár a házi kajákhoz.</p>
+        <p class="hint">A naplód a böngésző tárolójában él. A vonalkódos termékek az Open Food Facts magyar részhalmazából jönnek (9 280 tétel, ODbL 1.0), az alapanyagok az USDA FoodData Centralból (6 871 tétel, közkincs), a magyar fogások és a receptjeid pedig a saját tábláinkból.</p>
         <button class="btn3d btn-danger" id="resetBtn" type="button">Demó adatok visszaállítása</button>
       </div>
 
@@ -413,6 +414,8 @@
 
 <script src="/demok/sunaplo/js/data.js"></script>
 <script src="/demok/sunaplo/js/off.js"></script>
+  <script src="/demok/sunaplo/js/usda.js"></script>
+  <script src="/demok/sunaplo/js/ai.js"></script>
 <script src="/demok/sunaplo/js/prof.js"></script>
 <script src="/demok/sunaplo/js/auth.js"></script>
 <script src="/demok/sunaplo/js/app.js"></script>

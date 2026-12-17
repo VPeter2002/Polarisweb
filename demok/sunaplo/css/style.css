@@ -258,7 +258,12 @@ main{padding:18px 16px calc(var(--tab-h) + 28px);}
 }
 .search::placeholder{color:#A99B8A;font-weight:600;}
 
-.chiprow{display:flex;gap:7px;margin:12px 0 4px;overflow-x:auto;padding-bottom:3px;}
+.chiprow{display:flex;gap:7px;margin:12px 0 4px;overflow-x:auto;padding-bottom:3px;scrollbar-width:none;}
+.chiprow::-webkit-scrollbar{display:none;}
+/* Ot szuro nem fer ki 390 pixelen, tehat gorgetheto. A jobb szeli elhalvanyitas
+   mondja meg, hogy van meg valami: a JS csak akkor teszi fel, ha tenyleg tulcsordul,
+   es leveszi, amikor a vegere gorgetnek. */
+.chiprow.van-tovabb{-webkit-mask-image:linear-gradient(to right,#000 82%,rgba(0,0,0,.15));mask-image:linear-gradient(to right,#000 82%,rgba(0,0,0,.15));}
 .chip{
   flex:none;
   background:var(--paper-2);border:2px solid var(--line-2);
@@ -736,3 +741,11 @@ body.gate-open{overflow:hidden;}
 }
 .rcp-hits li:active{background:var(--leaf-soft);}
 .rcp-hits .h-kcal{font-size:12.5px;color:var(--ink-soft);flex:none;}
+
+/* --- alapanyag-cimke a recept-kereso talalatain --- */
+.h-src{
+  display:inline-block;margin-left:6px;padding:1px 6px;border-radius:999px;
+  font-size:11px;font-weight:700;letter-spacing:.02em;
+  background:var(--leaf-soft);color:var(--leaf-dark);
+  border:1px solid rgba(63,122,52,.18);vertical-align:1px;
+}
