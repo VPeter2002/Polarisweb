@@ -166,6 +166,17 @@
     }
     return n;
   }
+  /* Hany TELJES nap maradt ki a mai elott egymas utan (a mai nap nem szamit bele,
+     mert az meg nincs lezarva). Ez donti el, mikor valt a suni bunttudatkelto hangra. */
+  function kihagyottNapok() {
+    var n = 0;
+    for (var i = -1; i > -8; i--) {
+      if (dayTotals(dayKey(i)).count > 0) { break; }
+      n++;
+    }
+    return n;
+  }
+
   function bestStreak() {
     var best = 0, run = 0;
     for (var i = -120; i <= 0; i++) {
@@ -293,6 +304,25 @@
     slot.innerHTML = '';
     slot.appendChild(suniSvg(mood));
   }
+  var EMLEK_HANGULAT = { napi: 'happy', keses: 'sleep', kihagyas: 'sad', drama: 'sad' };
+
+  /* A ket kapcsolo a Profilban nem dekoracio: az esti nyaggatast es a sorozat-riasztast
+     kulon lehet lekapcsolni, es akkor a suni visszater a sajat mondataihoz. */
+  function emlekAktualis() {
+    if (!window.EMLEK || !EMLEK.allapot().betoltve) { return null; }
+    var t = dayTotals(dayKey(0));
+    var e = EMLEK.valaszt({
+      maiTetel: t.count,
+      kihagyottNapok: kihagyottNapok(),
+      sorozat: streak(),
+      ora: new Date().getHours()
+    });
+    if (!e) { return null; }
+    if ((e.csoport === 'keses' || e.csoport === 'napi') && !state.settings.remEve) { return null; }
+    if (e.csoport === 'drama' && !state.settings.remStreak) { return null; }
+    return e;
+  }
+
   function pickLine() {
     var t = dayTotals(dayKey(0));
     var g = state.goals;
@@ -348,6 +378,10 @@
     });
 
     var line = pickLine();
+    var em = emlekAktualis();
+    if (em) {
+      line = { text: em.szoveg, mood: EMLEK_HANGULAT[em.csoport] || 'happy' };
+    }
     $('suniMsg').textContent = line.text;
     setSuniMood(document.querySelector('#suniCard .suni-slot'), line.mood);
 
@@ -1535,6 +1569,7 @@
     $('goalP').value = state.goals.p;
     $('goalC').value = state.goals.c;
     $('goalF').value = state.goals.f;
+    emlekElonezet();
     $('remEve').checked = !!state.settings.remEve;
     $('remStreak').checked = !!state.settings.remStreak;
     updMacroHint();
@@ -1547,6 +1582,25 @@
     $('macroHint').textContent = 'A makrók együtt ' + sum + ' kcal. ' +
       (Math.abs(diff) <= 60 ? 'Ez illeszkedik a kalóriacélhoz.'
         : (diff > 0 ? 'Ez ' + diff + ' kcal-val több a kalóriacélodnál.' : 'Ez ' + Math.abs(diff) + ' kcal-val kevesebb a kalóriacélodnál.'));
+  }
+
+  /* A beallitasoknal latszik, mit fog mondani, es hogy ez meg csak az appban jelenik
+     meg: levelet egyelore nem kuldunk, es ezt nem szepitjuk el. */
+  function emlekElonezet() {
+    var ul = $('emlekLista'), all = $('emlekAllapot');
+    if (!ul || !window.EMLEK) { return; }
+    EMLEK.betolt().then(function () {
+      var cs = EMLEK.mindenCsoport();
+      if (!cs.length) { all.textContent = 'Bogáncs üzenetei most nem elérhetők.'; return; }
+      var db = cs.reduce(function (n, c) { return n + c.db; }, 0);
+      all.innerHTML = 'Bogáncs ' + db + ' üzenetből válogat, négy hangnemben. ' +
+        'Most az alkalmazásban jelennek meg, a Ma lapon. ' +
+        '<b>E-mailt még nem küldünk</b>, ahhoz fiók kell.';
+      ul.innerHTML = cs.map(function (c) {
+        return '<li><span class="em-cim">' + c.cim + '<i>' + c.mikor + '</i></span>' +
+          '<span class="em-szoveg">' + c.szoveg + '</span></li>';
+      }).join('');
+    });
   }
 
   /* ---------------- shell ---------------- */
@@ -1622,6 +1676,7 @@
     $('rcpBtn').addEventListener('click', openReceptSheet);
     $('profBtn').addEventListener('click', openProfSheet);
     $('searchInput').addEventListener('input', renderFoodList);
+    if (window.EMLEK) { EMLEK.betolt().then(function () { renderMa(); }); }
     $('chipRow').addEventListener('scroll', chipFadeFrissit);
     window.addEventListener('resize', chipFadeFrissit);
     $('chipRow').querySelectorAll('.chip').forEach(function (c) {

@@ -765,3 +765,18 @@ body.gate-open{overflow:hidden;}
 .prof-tetel .pt-g input::-webkit-outer-spin-button,
 .prof-tetel .pt-g input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0;}
 .prof-tetel .pt-g input[type=number]{-moz-appearance:textfield;}
+
+/* --- Bogancs uzenetei: elonezet a beallitasoknal (2026-12-17) --- */
+.emlek-lista{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:9px;}
+.emlek-lista li{
+  display:grid;gap:4px;padding:9px 11px;border:1.5px solid var(--line);
+  border-radius:12px;background:var(--paper-2);
+}
+.emlek-lista .em-cim{
+  font-size:11.5px;font-weight:800;color:var(--ink);letter-spacing:.01em;
+}
+.emlek-lista .em-cim i{
+  display:block;font-style:normal;font-weight:600;font-size:10.5px;
+  color:var(--ink-soft);margin-top:1px;
+}
+.emlek-lista .em-szoveg{font-size:12.5px;line-height:1.5;color:var(--ink-soft);}

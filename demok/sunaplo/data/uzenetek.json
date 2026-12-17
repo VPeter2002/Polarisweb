@@ -1,0 +1,57 @@
+{
+ "verzio": 1,
+ "forras": "Peti szovegei, 2026-12-17",
+ "megjegyzes": "A sunitol erkezo emlekeztetok. Ugyanez a keszlet szolgalja ki a felulet emlekezteto savjat es a kesobbi email-kuldest, hogy a ketto ne csusszon szet.",
+ "csoportok": [
+  {
+   "id": "napi",
+   "cim": "Napi emlékeztető",
+   "hangnem": "kedves, bátorító",
+   "mikor": "Napközben, ha a mai nap még üres.",
+   "szovegek": [
+    "Szimat-szimat... 🦔 Valami nagyon finomat érzek! Beírod Bogáncsnak, mi volt az ebéd?",
+    "Hé, itt Bogáncs! Csak 10 másodperc lejegyezni a reggelit, cserébe én büszkén feszítek a tüskéimmel.",
+    "Csoszogtam egy kört a naplód körül, és még üres. Mit ettél ma? Ígérem, a nasi marad köztünk!",
+    "Jó étvágyat! Ha letetted a villát, dobj be egy gyors bejegyzést, hogy ne szakadjon meg a sorozatod."
+   ]
+  },
+  {
+   "id": "keses",
+   "cim": "Késel a naplózással",
+   "hangnem": "csipkelődő, enyhén szúrós",
+   "mikor": "Este, ha a mai nap még mindig üres.",
+   "szovegek": [
+    "Nem akarok szúrós lenni, de a vacsorád még mindig nincs beírva... 🦔",
+    "Úgy látom, ma csak levegővel táplálkozol. Vagy csak elfelejtettél szólni Bogáncsnak?",
+    "Azt a sütit már úgyis megetted, legalább a naplód ne maradjon éhes!",
+    "Ha nem írod be a mai kaját, kénytelen leszek összegömbölyödni. És tudod, hogy olyankor nem állok szóba senkivel.",
+    "Ketyeg az óra! A sorozatod már rezeg, mint a tüskéim a huzatban. Mentsd meg gyorsan!"
+   ]
+  },
+  {
+   "id": "kihagyas",
+   "cim": "Egy-két nap kihagyás után",
+   "hangnem": "passzív-agresszív, bűntudatkeltő",
+   "mikor": "Ha egy vagy két teljes nap kimaradt.",
+   "szovegek": [
+    "Rendben, akkor én csak itt ülök a sarokban, gombócba gömbölyödve. Nem, tényleg, ne is törődj velem. 😔🦔",
+    "Úgy tűnik, már nem is vagyok fontos. Jó, akkor elmegyek téli álmot aludni. Majd szólj, ha újra eszel.",
+    "Az értesítéseim láthatóan nem hatnak rád. Semmi baj, Bogáncs majd egyedül számolja a falatokat a sötétben.",
+    "Tudod, ki nem hagyott ki még egyetlen napot sem? A szomszéd mókus. Csak mondom.",
+    "Megint üres a napló. Nem vagyok mérges, csak... nagyon csalódott. (Oké, egy kicsit szúrós is.)"
+   ]
+  },
+  {
+   "id": "drama",
+   "cim": "Sorozat veszélyben",
+   "hangnem": "teljes dráma",
+   "mikor": "Amikor a sorozat aznap megszakad, vagy hosszabb szünet után.",
+   "szovegek": [
+    "A sorozatod 1 óra múlva elpusztul. Én szóltam. A tüskéim élesek, a türelmem véges. 🦔🔥",
+    "Hallom, hogy nyílik a hűtőajtó. Ne tegyél úgy, mintha nem látnálak. Nyisd meg az appot!",
+    "Szép kis étrended van... kár lenne, ha valaki véletlenül elfelejtené, mit evett tegnap. Írd be MOST.",
+    "Bogáncs felhúzta a tüskéit és elindult feléd. Csak egy gyors ételnaplózás állíthatja meg."
+   ]
+  }
+ ]
+}
