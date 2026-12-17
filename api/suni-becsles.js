@@ -49,19 +49,23 @@ const SEMA = {
       items: {
         type: 'object',
         properties: {
-          nev: { type: 'string' },
-          gramm: { type: 'number' },
-          kcal100: { type: 'number' },
-          feherje100: { type: 'number' },
-          szenhidrat100: { type: 'number' },
-          zsir100: { type: 'number' },
-          biztos: { type: 'string', enum: ['pontos', 'kozepes', 'durva'] },
+          /* A mezo-leirasok nem dekoraciok: a modell ezekbol tudja meg, hogy a
+             tetelnevet EKEZETESEN kerjuk. A sema kulcsai es az enum ertekei
+             ekezet nelkuliek (JSON-kulcs), es enelkul a modell ezt a stilust
+             masolja at a nevekbe is. Merve 2026-12-17. */
+          nev: { type: 'string', description: 'A tétel magyar neve, helyes ékezetekkel, kisbetűvel. Például: gulyásleves, teljes kiőrlésű kenyér.' },
+          gramm: { type: 'number', description: 'A megevett mennyiség grammban.' },
+          kcal100: { type: 'number', description: 'Energia 100 grammra, kilokalóriában.' },
+          feherje100: { type: 'number', description: 'Fehérje 100 grammra, grammban.' },
+          szenhidrat100: { type: 'number', description: 'Szénhidrát 100 grammra, grammban.' },
+          zsir100: { type: 'number', description: 'Zsír 100 grammra, grammban.' },
+          biztos: { type: 'string', enum: ['pontos', 'kozepes', 'durva'], description: 'Mennyire biztos a mennyiség.' },
         },
         required: ['nev', 'gramm', 'kcal100', 'feherje100', 'szenhidrat100', 'zsir100', 'biztos'],
       },
     },
-    nemErtett: { type: 'array', items: { type: 'string' } },
-    megjegyzes: { type: 'string' },
+    nemErtett: { type: 'array', items: { type: 'string' }, description: 'Amit nem sikerült ételként értelmezni, a felhasználó saját szavaival.' },
+    megjegyzes: { type: 'string', description: 'Egyetlen rövid magyar mondat, helyes ékezetekkel, a legnagyobb bizonytalanságról.' },
   },
   required: ['tetelek', 'nemErtett', 'megjegyzes'],
 };
