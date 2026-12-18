@@ -1,16 +1,19 @@
-// Napi cron: Bogancs emlekezteto-levele azoknak, akik nem naploztak.
+// Bogancs emlekezteto-levele. NAPONTA KET SAV: reggel es este.
 //
 // A szovegek NEM itt allnak, hanem az alkalmazas data/uzenetek.json fajljaban,
 // ahonnan a felulet is dolgozik. Ha azt nem erjuk el, inkabb nem kuldunk semmit:
-// kitalalt szoveget nem teszunk a suni szajaba.
+// kitalalt szoveget nem teszunk a suni szajaba. A level kinezete a
+// _lib/suni-level.js-ben van.
 //
 // Ketszer lefutva sem kuld ketszer: a suni_levelek tablan egyedi index all a
-// (fiok, nap) paron, es minden kikuldest beirunk.
+// (fiok, nap, sav) harmason, es minden kikuldest beirunk. Ezert hivhato
+// orankent is: a savon kivuli ora azonnal visszater, a savon belul pedig a mar
+// kikuldott level masodszor nem megy ki.
 const { sb, json, fail } = require('../_lib/suni');
-const { sendEmail, escapeHtml } = require('../_lib/mailer');
+const { sendEmail } = require('../_lib/mailer');
+const sablon = require('../_lib/suni-level');
 
 const UZENET_URL = 'https://www.polarisweb.hu/demok/sunaplo/data/uzenetek.json';
-const APP_URL = 'https://www.polarisweb.hu/demok/sunaplo';
 const MAX_LEVEL_FUTASONKENT = 50;
 const VISSZA_NAP = 8;
 
@@ -23,7 +26,9 @@ function jogosult(req) {
   return Boolean(req.headers['x-vercel-cron']);
 }
 
-/* Budapesti naptari nap es ora: a szerver UTC-ben jar, a felhasznalo nem. */
+/* Budapesti naptari nap es ora: a szerver UTC-ben jar, a felhasznalo nem.
+   Ezert a sav-dontes is itt szuletik, nem a cron oraaban: a nyari idoszamitas
+   igy nem tolja el a kuldest, es a hivo barmilyen ritmusban johet. */
 function budapest(d) {
   const r = {};
   new Intl.DateTimeFormat('en-CA', {
@@ -33,6 +38,12 @@ function budapest(d) {
   return { nap: `${r.year}-${r.month}-${r.day}`, ora: Number(r.hour) };
 }
 
+function melyikSav(ora) {
+  if (ora >= 9 && ora < 12) return 'reggel';
+  if (ora >= 18 && ora < 22) return 'este';
+  return null;
+}
+
 function napEltol(napStr, eltol) {
   const d = new Date(napStr + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + eltol);
@@ -40,10 +51,15 @@ function napEltol(napStr, eltol) {
 }
 
 /* Ugyanaz a dontes, mint a feluleten (js/emlekezteto.js), hogy a level es az
-   alkalmazas ne mondjon mast ugyanarrol a napról. */
+   alkalmazas ne mondjon mast ugyanarrol a napról. A sorrendben a mai bejegyzes
+   all elol: aki ma mar naplozott, attol nem kerunk semmit, meg akkor sem, ha
+   tegnap kihagyta. */
 function melyikCsoport(a) {
-  if (a.kihagyottNapok >= 1) return 'kihagyas';
   if (a.maiTetel > 0) return null;
+  // A duzzogo hang CSAK akkor jar, ha van mihez kepest kihagyni. Egy frissen
+  // regisztralt, meg ures naplo nem kihagyas, es az elso level ne az legyen,
+  // hogy "mar nem is vagyok fontos".
+  if (a.kihagyottNapok >= 1 && a.valahaNaplozott) return 'kihagyas';
   if (a.sorozat > 0 && a.ora >= 21) return 'drama';
   if (a.ora >= 18) return 'keses';
   if (a.ora >= 9) return 'napi';
@@ -57,72 +73,131 @@ function valasztSzoveg(pak, csoportId, sorozat) {
   return cs.szovegek[Math.abs(nap + (sorozat || 0)) % cs.szovegek.length];
 }
 
-function levelHtml(nev, szoveg, leiratToken) {
-  const le = `https://www.polarisweb.hu/api/suni/leiratkozas?t=${leiratToken}`;
-  return `
-  <div style="font-family:system-ui,-apple-system,'Segoe UI',sans-serif;max-width:480px;margin:0 auto;padding:28px 24px;color:#2b2118;">
-    <p style="font-size:15px;margin:0 0 20px;">Szia${nev ? ' ' + escapeHtml(nev) : ''}!</p>
-    <div style="background:#f4efe6;border-radius:16px;padding:20px 22px;font-size:16px;line-height:1.6;">
-      ${escapeHtml(szoveg)}
-    </div>
-    <p style="margin:24px 0 0;">
-      <a href="${APP_URL}" style="display:inline-block;background:#4e7a3a;color:#fff;text-decoration:none;padding:12px 20px;border-radius:12px;font-weight:700;font-size:15px;">Beirom, mit ettem</a>
-    </p>
-    <p style="font-size:12px;line-height:1.6;color:#8a7a66;margin:26px 0 0;">
-      Ezt azert kapod, mert emlekeztetot kertel a Sunaploban.
-      <a href="${le}" style="color:#8a7a66;">Leiratkozas egy kattintassal</a>
-    </p>
-  </div>`;
+async function uzenetPak() {
+  try {
+    const r = await fetch(UZENET_URL + '?cb=' + Date.now());
+    if (!r.ok) return null;
+    const p = await r.json();
+    return (p && Array.isArray(p.csoportok) && p.csoportok.length) ? p : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+async function kuld({ cim, nev, szoveg, csoport, sorozat, leiratToken }) {
+  return sendEmail({
+    to: [cim],
+    from: 'Bogáncs <noreply@polarisweb.hu>',
+    subject: sablon.arc(csoport).targy,
+    html: sablon.html({ nev, szoveg, csoport, sorozat, leiratToken }),
+    text: sablon.szovegesen({ nev, szoveg, sorozat, leiratToken }),
+  });
+}
+
+/* Proba: KIZAROLAG a TO_EMAIL cimre kuld, amit a szerver tud, nem a hivo.
+   Igy ez a kapcsolo akkor sem valik nyilt levelkuldove, ha a CRON_SECRET
+   valaha kiszivarogna, es nem is ir az adatbazisba. */
+async function probaKuldes(req, res, pak) {
+  const cim = process.env.TO_EMAIL;
+  if (!cim) return json(res, 500, { error: 'Nincs TO_EMAIL, igy nincs hova probat kuldeni.' });
+  const mind = String(req.query.proba) === 'mind';
+  const csoportok = mind
+    ? ['napi', 'keses', 'kihagyas', 'drama']
+    : [(req.query.csoport && String(req.query.csoport)) || 'napi'];
+  const ment = [];
+  for (const cs of csoportok) {
+    const szoveg = valasztSzoveg(pak, cs, 0);
+    if (!szoveg) { ment.push({ csoport: cs, hiba: 'nincs ilyen csoport a keszletben' }); continue; }
+    await kuld({
+      cim, nev: 'Peti', szoveg, csoport: cs,
+      sorozat: cs === 'drama' ? 4 : 0,
+      leiratToken: 'proba-nem-elo-token',
+    });
+    ment.push({ csoport: cs, cim });
+  }
+  return json(res, 200, { ok: true, proba: true, ment });
 }
 
 module.exports = async function handler(req, res) {
   if (!jogosult(req)) return json(res, 401, { error: 'Unauthorized' });
   try {
-    const mostD = new Date();
-    const { nap: ma, ora } = budapest(mostD);
+    const { nap: ma, ora } = budapest(new Date());
 
-    let pak = null;
-    try {
-      const r = await fetch(UZENET_URL + '?cb=' + Date.now());
-      if (r.ok) pak = await r.json();
-    } catch (e) { pak = null; }
-    if (!pak || !Array.isArray(pak.csoportok) || !pak.csoportok.length) {
+    const pak = await uzenetPak();
+    if (!pak) {
       return json(res, 503, { error: 'Az uzenet-keszlet most nem elerheto, ezert nem kuldtunk levelet.' });
     }
+
+    if (req.query && req.query.proba) return probaKuldes(req, res, pak);
+
+    const sav = melyikSav(ora);
+    if (!sav) return json(res, 200, { ok: true, ma, ora, sav: null, kuldve: 0, megjegyzes: 'savon kivuli ora' });
 
     // lejart sessionok takaritasa, hogy a tabla ne nojon a vegtelenbe
     await sb(`suni_sessionok?lejar=lt.${new Date().toISOString()}`, { method: 'DELETE' });
 
+    // EGY lekerdezes arrol, kinek ment mar ma ebben a savban: fiokonkent
+    // kulon kerdezni ugyanezt N+1 hivas lenne.
+    const mar = await sb(`suni_levelek?nap=eq.${ma}&sav=eq.${sav}&select=fiok_id`);
+    const marMent = new Set((mar || []).map((r) => r.fiok_id));
+
     const fiokok = await sb(
-      'suni_fiokok?aktiv=eq.true&level_kikapcsolva=eq.false&select=id,email,nev,beallitasok,leiratkozas_token,utolso_level&limit=200'
+      'suni_fiokok?aktiv=eq.true&level_kikapcsolva=eq.false'
+      + '&select=id,email,nev,beallitasok,leiratkozas_token,kezdo_sorozat,kezdo_sorozat_nap&limit=200'
     );
     const tol = napEltol(ma, -VISSZA_NAP);
     let kuldve = 0;
-    const kihagyva = { mar_naplozott: 0, nincs_ok: 0, kikapcsolt: 0, mar_ment_ma: 0 };
+    const kihagyva = { mar_naplozott: 0, nincs_ok: 0, kikapcsolt: 0, mar_ment_a_savban: 0 };
 
     for (const f of fiokok || []) {
       if (kuldve >= MAX_LEVEL_FUTASONKENT) break;
-      if (f.utolso_level === ma) { kihagyva.mar_ment_ma++; continue; }
+      if (marMent.has(f.id)) { kihagyva.mar_ment_a_savban++; continue; }
+
+      /* Kezdo sorozat: a naplo ELOTTI napok. A horgony-napon a sorozat eppen
+         ennyi volt, tehat visszafele addig a napig nem kerdezzuk a naplot. A
+         feluleten ugyanez all (js/app.js horgonyEltolas), kulonben a level es az
+         app mast mondana ugyanarrol a napról. */
+      const kezdoErtek = Math.max(0, Math.round(Number(f.kezdo_sorozat) || 0));
+      const horgonyNyers = kezdoErtek > 0 && f.kezdo_sorozat_nap
+        ? String(f.kezdo_sorozat_nap).slice(0, 10)
+        : null;
+      /* Jovobeli horgonyt eldobunk. Enelkul a "d <= horgony" minden napra igaz
+         lenne, tehat a lanc latszolag azonnal ep, es a szerver olyan sorozatot
+         szamolna, amit a felulet nem (ott a horgony-keres csak a mult 400 napjat
+         nezi). Ket kulonbozo szam ugyanarrol a napról. */
+      const horgony = horgonyNyers && horgonyNyers <= ma ? horgonyNyers : null;
+      /* Ha a horgony regebbi, mint a szokasos ablak, odaig kell latni, kulonben a
+         lanc epsegerol nem tudnank donteni. */
+      const tolFiok = horgony && horgony < tol ? horgony : tol;
 
       const sorok = await sb(
-        `suni_naplo?fiok_id=eq.${f.id}&torolve=eq.false&nap=gte.${tol}&select=nap&limit=2000`
+        `suni_naplo?fiok_id=eq.${f.id}&torolve=eq.false&nap=gte.${tolFiok}&select=nap&limit=2000`
       );
       const napok = new Set((sorok || []).map((r) => r.nap));
 
       const maiTetel = napok.has(ma) ? 1 : 0;
       let kihagyottNapok = 0;
       for (let i = 1; i <= VISSZA_NAP; i++) {
-        if (napok.has(napEltol(ma, -i))) break;
+        const d = napEltol(ma, -i);
+        if (horgony && d <= horgony) break;   // a horgonyig a lanc ep volt
+        if (napok.has(d)) break;
         kihagyottNapok++;
       }
       let sorozat = 0;
+      let horgonyigEp = false;
       for (let i = maiTetel ? 0 : 1; i < 400; i++) {
-        if (!napok.has(napEltol(ma, -i))) break;
+        const d = napEltol(ma, -i);
+        if (horgony && d <= horgony) { horgonyigEp = true; break; }
+        if (!napok.has(d)) break;
         sorozat++;
-        if (i > VISSZA_NAP) break;      // a visszanezett ablakon tul nem latunk
+        if (!horgony && i > VISSZA_NAP) break;   // a visszanezett ablakon tul nem latunk
       }
+      if (horgonyigEp) sorozat += kezdoErtek;
 
-      const csoport = melyikCsoport({ maiTetel, kihagyottNapok, sorozat, ora });
+      const csoport = melyikCsoport({
+        maiTetel, kihagyottNapok, sorozat, ora,
+        valahaNaplozott: napok.size > 0 || Boolean(horgony),
+      });
       if (!csoport) { kihagyva[maiTetel ? 'mar_naplozott' : 'nincs_ok']++; continue; }
 
       const b = f.beallitasok || {};
@@ -132,17 +207,41 @@ module.exports = async function handler(req, res) {
       const szoveg = valasztSzoveg(pak, csoport, sorozat);
       if (!szoveg) { kihagyva.nincs_ok++; continue; }
 
-      await sendEmail({
-        to: [f.email],
-        subject: 'Bogancs keres teged',
-        html: levelHtml(f.nev, szoveg, f.leiratkozas_token),
-      });
-      await sb('suni_levelek', { method: 'POST', body: { fiok_id: f.id, nap: ma, csoport, szoveg } });
+      // ELOSZOR a sav lefoglalasa, csak UTANA a kuldes. Forditva egy sikeres
+      // level utan elbukott beiras azt eredmenyezne, hogy a kovetkezo kor
+      // ujra kikuldi ugyanazt: a duplikatum rosszabb, mint a kimaradt level.
+      let foglalas = null;
+      try {
+        foglalas = await sb('suni_levelek', {
+          method: 'POST',
+          body: { fiok_id: f.id, nap: ma, sav, csoport, szoveg },
+          prefer: 'return=representation',
+        });
+      } catch (e) {
+        // 409 = az egyedi index fogta meg, tehat kozben mar kiment. Minden mas
+        // hiba (pl. hianyzo sav oszlop) valodi baj: ne kuldjunk vakon tovabb.
+        if (/^Supabase 409/.test(e.message || '')) { kihagyva.mar_ment_a_savban++; continue; }
+        throw e;
+      }
+      const foglalasId = Array.isArray(foglalas) && foglalas[0] ? foglalas[0].id : null;
+
+      try {
+        await kuld({
+          cim: f.email, nev: f.nev, szoveg, csoport, sorozat,
+          leiratToken: f.leiratkozas_token,
+        });
+      } catch (e) {
+        // A foglalas visszavonasa, kulonben a tartalek-kor azt hinne, kiment.
+        if (foglalasId) {
+          try { await sb(`suni_levelek?id=eq.${foglalasId}`, { method: 'DELETE' }); } catch (e2) { /* marad */ }
+        }
+        throw e;
+      }
       await sb(`suni_fiokok?id=eq.${f.id}`, { method: 'PATCH', body: { utolso_level: ma } });
       kuldve++;
     }
 
-    return json(res, 200, { ok: true, ma, ora, fiok: (fiokok || []).length, kuldve, kihagyva });
+    return json(res, 200, { ok: true, ma, ora, sav, fiok: (fiokok || []).length, kuldve, kihagyva });
   } catch (err) {
     return fail(res, err);
   }

@@ -33,8 +33,8 @@ window.EMLEK = (function () {
   /* Melyik hangnem jar MOST. A sorrend szamit: a dramat nem elozheti meg a kedves hang.
      allapot: { maiTetel, kihagyottNapok, sorozat, ora } */
   function melyik(a) {
-    if (a.kihagyottNapok >= 1) { return 'kihagyas'; }
     if (a.maiTetel > 0) { return null; }                      /* ma mar naplozott: nincs mit kerni */
+    if (a.kihagyottNapok >= 1 && a.valahaNaplozott) { return 'kihagyas'; }
     if (a.sorozat > 0 && a.ora >= 21) { return 'drama'; }     /* ma jar le, es fogy az ido */
     if (a.ora >= 18) { return 'keses'; }
     if (a.ora >= 9) { return 'napi'; }

@@ -12,7 +12,7 @@ function isValidEmail(value) {
   return typeof value === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
 }
 
-async function sendEmail({ subject, html, replyTo, to }) {
+async function sendEmail({ subject, html, text, from, replyTo, to }) {
   const apiKey = process.env.RESEND_API_KEY;
   const toEmail = process.env.TO_EMAIL;
   if (!apiKey || !toEmail) {
@@ -22,11 +22,17 @@ async function sendEmail({ subject, html, replyTo, to }) {
   }
 
   const payload = {
-    from: 'Polarisweb <noreply@polarisweb.hu>',
+    // A felado neve felulirhato (pl. a Sunaplo Bogancs neveben ir), a CIM nem:
+    // az a hitelesitett domainunk, kulonben a Resend visszadobja a levelet.
+    from: from || 'Polarisweb <noreply@polarisweb.hu>',
     to: to || [toEmail],
     subject,
     html,
   };
+  // Szoveges valtozat, ha van: a csak-HTML levelek nagyobb esellyel esnek spambe.
+  if (typeof text === 'string' && text.trim()) {
+    payload.text = text;
+  }
   // Only set reply_to when it's a valid address — an invalid one would
   // make Resend reject the whole email (422), losing the submission.
   if (isValidEmail(replyTo)) {

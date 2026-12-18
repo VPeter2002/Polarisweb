@@ -1,0 +1,39 @@
+# Bogancs emlekezteto-levele: a REGGELI sav inditoja, plusz tartalek az estire.
+#
+# Miert nem Vercel-cron: a vercel.json-ban ket cron all (naptar + sunaplo esti),
+# es a Hobby csomag ennyit enged. A GitHub utemezoje nem fogy el, es nem kell
+# hozza semmit atallitani a Vercelen.
+#
+# A sav-dontes a VEGPONTBAN szuletik budapesti ora szerint, nem itt: a GitHub
+# cronja UTC-ben jar es nem ismeri a nyari idoszamitast. A lenti idopontok
+# mindket evszakban a sav belsejebe esnek.
+#   08:00 UTC -> 09:00 (tel) / 10:00 (nyar)  -- reggeli sav (9-12)
+#   09:30 UTC -> 10:30 (tel) / 11:30 (nyar)  -- reggeli tartalek
+#   18:30 UTC -> 19:30 (tel) / 20:30 (nyar)  -- esti tartalek (18-22)
+# A tartalek nem kuld masodik levelet: a (fiok, nap, sav) egyedi index
+# gondoskodik rola, hogy savonkent csak egy menjen ki.
+name: Sunaplo emlekezteto
+
+on:
+  schedule:
+    - cron: '0 8 * * *'
+    - cron: '30 9 * * *'
+    - cron: '30 18 * * *'
+  workflow_dispatch:
+
+jobs:
+  kuldes:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Emlekezteto-kor inditasa
+        run: |
+          kod=$(curl -sS --max-time 60 -o /tmp/valasz.json -w '%{http_code}' \
+            -H "Authorization: Bearer ${{ secrets.SUNI_CRON_SECRET }}" \
+            "https://www.polarisweb.hu/api/suni/emlekezteto")
+          echo "HTTP $kod"
+          cat /tmp/valasz.json
+          echo
+          if [ "$kod" != "200" ]; then
+            echo "A kor nem futott le rendben."
+            exit 1
+          fi

@@ -38,6 +38,10 @@
       settings: { remEve: true, remStreak: true, wHide: false },
       weights: {},
       profile: null,
+      /* A naplo ELOTTI sorozat, amit a szerver ad (suni_fiokok.kezdo_sorozat).
+         `kezdoSorozatNap` a horgony: AZON a napon volt a sorozat ennyi. */
+      kezdoSorozat: 0,
+      kezdoSorozatNap: null,
       /* Mi valtozott azota, hogy a szerver utoljara visszaigazolt. `alap`: melyik
          szerver-allapotra epult az adott nap, ebbol dol el az utkozes. */
       sync: { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null }
@@ -57,6 +61,8 @@
     if (typeof state.settings.wHide !== 'boolean') { state.settings.wHide = false; }
     if (!state.own) { state.own = []; }
     if (state.profile === undefined) { state.profile = null; }
+    if (typeof state.kezdoSorozat !== 'number') { state.kezdoSorozat = 0; }
+    if (state.kezdoSorozatNap === undefined) { state.kezdoSorozatNap = null; }
     if (!state.sync) { state.sync = { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null }; }
     if (!state.sync.alap) { state.sync.alap = {}; }
     rollQuests();
@@ -117,6 +123,10 @@
       if (v.profil.beallitasok) { state.settings = v.profil.beallitasok; }
       if (typeof v.profil.xp === 'number') { state.xp = v.profil.xp; }
       if (Array.isArray(v.profil.jelvenyek)) { state.badges = v.profil.jelvenyek; }
+      /* A kezdo sorozatot CSAK a szerver irja: a kliens soha nem kuldi vissza,
+         igy egy profil-feltoltes nem tudja letorolni. */
+      if ('kezdo_sorozat' in v.profil) { state.kezdoSorozat = Number(v.profil.kezdo_sorozat) || 0; }
+      if ('kezdo_sorozat_nap' in v.profil) { state.kezdoSorozatNap = v.profil.kezdo_sorozat_nap || null; }
       if (state.profile) {
         if (v.profil.nev) { state.profile.nev = v.profil.nev; }
         if (v.profil.avatar) { state.profile.avatar = v.profil.avatar; }
@@ -234,24 +244,58 @@
     return t.kcal >= state.goals.kcal * 0.7 && t.kcal <= state.goals.kcal;
   }
 
+  /* A horgony-nap eltolasa a mai naphoz kepest (0 = ma, -1 = tegnap), vagy null,
+     ha nincs kezdo sorozat. A horgony azt allitja, hogy AZON a napon a sorozat
+     eppen `kezdoSorozat` volt, tehat visszafele addig a napig NEM kerdezzuk a
+     naplot: azok a napok a naplo elott vannak. Jovobeli datum nem talal, es igy
+     hatastalan marad. */
+  function horgonyEltolas() {
+    if (!(state.kezdoSorozat > 0) || !state.kezdoSorozatNap) { return null; }
+    for (var i = 0; i > -400; i--) {
+      if (dayKey(i) === state.kezdoSorozatNap) { return i; }
+    }
+    return null;
+  }
+
   function streak() {
+    var hatar = horgonyEltolas();
     var n = 0;
     // a streak may end today or yesterday (today might not be logged yet)
-    var start = dayTotals(dayKey(0)).count > 0 ? 0 : -1;
-    for (var i = start; i > -400; i--) {
+    var i = dayTotals(dayKey(0)).count > 0 ? 0 : -1;
+    for (; i > -400; i--) {
+      if (hatar !== null && i <= hatar) { break; }
       if (dayTotals(dayKey(i)).count > 0) { n++; } else { break; }
     }
+    /* Az eltolas KIZAROLAG akkor jar, ha a lanc a horgonyig ep: ha kozben kimaradt
+       egy nap, a ciklus ott all meg, es a sorozat ugyanugy nullazodik, mint barki
+       masnal. Egy kezdo sorozat nem orok elet. */
+    if (hatar !== null && i <= hatar) { n += state.kezdoSorozat; }
     return n;
   }
   /* Hany TELJES nap maradt ki a mai elott egymas utan (a mai nap nem szamit bele,
      mert az meg nincs lezarva). Ez donti el, mikor valt a suni bunttudatkelto hangra. */
   function kihagyottNapok() {
+    var hatar = horgonyEltolas();
     var n = 0;
     for (var i = -1; i > -8; i--) {
+      /* A horgony-napig a sorozat allitasa szerint minden nap megvolt, tehat azok
+         nem kihagyasok. Enelkul egy frissen kapott kezdo sorozat melle nyolc
+         "kihagyott nap" jonne, es a suni rogton duzzogna. */
+      if (hatar !== null && i <= hatar) { break; }
       if (dayTotals(dayKey(i)).count > 0) { break; }
       n++;
     }
     return n;
+  }
+
+  /* Van-e barmi bejegyzes a visszanezett ablakban. Ugyanaz a kerdes, mint a
+     szerveren (api/suni/emlekezteto.js): ures naplo nem kihagyas. */
+  function valahaNaplozott() {
+    if (horgonyEltolas() !== null) { return true; }
+    for (var i = -7; i <= 0; i++) {
+      if (dayTotals(dayKey(i)).count > 0) { return true; }
+    }
+    return false;
   }
 
   function bestStreak() {
@@ -391,6 +435,7 @@
     var e = EMLEK.valaszt({
       maiTetel: t.count,
       kihagyottNapok: kihagyottNapok(),
+      valahaNaplozott: valahaNaplozott(),
       sorozat: streak(),
       ora: new Date().getHours()
     });

@@ -167,7 +167,12 @@ module.exports = async function handler(req, res) {
       `suni_sajat_etelek?fiok_id=eq.${fiok.id}&frissitve=gt.${encodeURIComponent(ota)}&torolve=eq.false&select=adat&limit=400`
     );
 
-    const friss = await sb(`suni_fiokok?id=eq.${fiok.id}&select=nev,avatar,celok,beallitasok,xp,jelvenyek`);
+    /* A kezdo sorozat csak LEFELE megy: a 4. pont profil-PATCH-e nem nyul hozza,
+   igy egy kliens-oldali beallitas-mentes nem tudja letorolni. */
+    const friss = await sb(
+      `suni_fiokok?id=eq.${fiok.id}`
+      + '&select=nev,avatar,celok,beallitasok,xp,jelvenyek,kezdo_sorozat,kezdo_sorozat_nap'
+    );
 
     return json(res, 200, {
       ok: true,
