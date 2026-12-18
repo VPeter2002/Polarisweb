@@ -60,6 +60,11 @@
     if (!state.settings) { state.settings = { remEve: true, remStreak: true }; }
     if (typeof state.settings.wHide !== 'boolean') { state.settings.wHide = false; }
     if (!state.own) { state.own = []; }
+    /* A rollQuests() a state.quests.date-et olvassa, ezert egy quests nelkuli
+       mentett allapot a BETOLTESKOR dob, es a lap uresen marad (merve QA-ban
+       2026-12-18: app.js:329, feher lap, nem csak hianyzo napi kuldetesek). */
+    if (!state.quests) { state.quests = { date: '', list: [] }; }
+    if (!state.badges) { state.badges = []; }
     if (state.profile === undefined) { state.profile = null; }
     if (typeof state.kezdoSorozat !== 'number') { state.kezdoSorozat = 0; }
     if (state.kezdoSorozatNap === undefined) { state.kezdoSorozatNap = null; }
@@ -1605,6 +1610,7 @@
   function renderWeight() {
     var list = weightList();
     var hid = !!state.settings.wHide;
+    wPick = null;   /* uj adat vagy ujrarajzolas: a kiirt pont nem ragad be */
     var eye = $('wEye');
     eye.setAttribute('aria-pressed', hid ? 'true' : 'false');
     eye.setAttribute('aria-label', hid ? 'Értékek megmutatása' : 'Értékek elrejtése');
@@ -1620,6 +1626,7 @@
       $('wNow').textContent = '* * *';
       $('wUnit').hidden = true;
       $('wDelta').hidden = true;
+      $('wTotal').hidden = true;
       $('wNote').textContent = 'A rögzítés ilyenkor is megy, csak nem látszik a szám.';
       return;
     }
@@ -1628,6 +1635,7 @@
     if (!list.length) {
       $('wNow').textContent = '-';
       $('wDelta').hidden = true;
+      $('wTotal').hidden = true;
       $('wNote').textContent = 'Még nincs súlyod rögzítve. Egy adat is elég a kezdéshez.';
       drawWeightChart([]);
       return;
@@ -1645,35 +1653,81 @@
     } else {
       dEl.hidden = true;
     }
+    /* Az ELSO merestol szamitott valtozas: ez a TELJES listabol jon, nem a
+       kirajzolt utolso 30-bol, kulonben egy regebbi kezdes csendben kimaradna. */
+    var tEl = $('wTotal');
+    if (list.length > 1) {
+      var elso = list[0];
+      var ossz = utolso.kg - elso.kg;
+      var osszNap = Math.max(1, Math.round((utolso.t - elso.t) / 86400000));
+      var mondat;
+      if (ossz < -0.05) { mondat = 'Az első mérés óta <b>' + kgTxt(-ossz) + ' kg-ot fogytál</b>.'; }
+      else if (ossz > 0.05) { mondat = 'Az első mérés óta <b>' + kgTxt(ossz) + ' kg-ot híztál</b>.'; }
+      else { mondat = 'Az első mérés óta <b>nem változott</b> a súlyod.'; }
+      tEl.hidden = false;
+      tEl.className = 'w-osszes' + (ossz < -0.05 ? ' is-le' : (ossz > 0.05 ? ' is-fel' : ''));
+      tEl.innerHTML = mondat + ' ' + kgTxt(elso.kg) + ' kg (' + wDatum(elso.t) + ') helyett most ' +
+        kgTxt(utolso.kg) + ' kg, ' + osszNap + ' nap alatt.';
+    } else {
+      tEl.hidden = true;
+    }
+
     var napja = Math.round((Date.now() - utolso.t) / 86400000);
     $('wNote').textContent = 'Utolsó mérés: ' + (napja <= 0 ? 'ma' : (napja === 1 ? 'tegnap' : napja + ' napja')) +
-      '. Összesen ' + list.length + ' mérés.';
+      '. Összesen ' + list.length + ' mérés. Koppints a grafikonra egy nap értékéért.';
     drawWeightChart(list.slice(-30));
+  }
+
+  /* A kivalasztott pont indexe a KIRAJZOLT listaban (max 30), vagy null.
+     Erintesre es egerrel is ez all at, a rajzolo ebbol teszi ki az erteket. */
+  var wPick = null;
+  var wGeo = null;   /* az utolso rajzolas geometriaja, a talalat-kereseshez */
+
+  function wDatum(t) {
+    var d = new Date(t);
+    return (d.getMonth() + 1) + '.' + d.getDate() + '.';
+  }
+
+  /* Olyan tengely-osztast valasztunk, ami leolvashato (0,2 / 0,5 / 1 kg ...),
+     nem egy veletlen tizedes a min-max kozott: ettol lesz "pontosabb" a lap. */
+  function wLepes(span) {
+    var cel = span / 4;
+    var l = [0.1, 0.2, 0.25, 0.5, 1, 2, 2.5, 5, 10];
+    for (var i = 0; i < l.length; i++) { if (l[i] >= cel) { return l[i]; } }
+    return 20;
   }
 
   function drawWeightChart(list) {
     var svg = $('weightChart');
-    var W = 320, H = 170, L = 36, R = 310, T = 16, B = 132;
+    var W = 320, H = 182, L = 38, R = 310, T = 16, B = 138;
     if (!list.length) {
+      wGeo = null;
       svg.innerHTML = '<text class="w-empty" x="160" y="80" text-anchor="middle">Nincs még mérés</text>';
       return;
     }
     var kgs = list.map(function (x) { return x.kg; });
     var min = Math.min.apply(null, kgs), max = Math.max.apply(null, kgs);
-    if (max - min < 1) { var kozep = (max + min) / 2; min = kozep - 0.5; max = kozep + 0.5; }
-    var pad = (max - min) * 0.18;
-    min -= pad; max += pad;
+    var tart = max - min;
+    if (tart < 0.4) { var kozep = (max + min) / 2; min = kozep - 0.2; max = kozep + 0.2; tart = 0.4; }
+    var lepes = wLepes(tart * 1.25);
+    var also = Math.floor((min - tart * 0.12) / lepes) * lepes;
+    var felso = Math.ceil((max + tart * 0.12) / lepes) * lepes;
+    if (felso - also < lepes) { felso = also + lepes; }
+    var db = Math.round((felso - also) / lepes);
+
     var t0 = list[0].t, t1 = list[list.length - 1].t;
     var span = Math.max(1, t1 - t0);
     var X = function (t) { return list.length === 1 ? (L + R) / 2 : L + (t - t0) / span * (R - L); };
-    var Y = function (kg) { return B - (kg - min) / (max - min) * (B - T); };
+    var Y = function (kg) { return B - (kg - also) / (felso - also) * (B - T); };
+    wGeo = { lista: list, X: X, Y: Y };
 
     var out = '';
-    [0, 0.5, 1].forEach(function (f) {
-      var y = T + f * (B - T);
+    for (var n = 0; n <= db; n++) {
+      var ertek = also + n * lepes;
+      var y = Y(ertek);
       out += '<line class="w-grid" x1="' + L + '" y1="' + y.toFixed(1) + '" x2="' + R + '" y2="' + y.toFixed(1) + '"/>';
-      out += '<text class="w-ax" x="4" y="' + (y + 4).toFixed(1) + '">' + kgTxt(max - f * (max - min)) + '</text>';
-    });
+      out += '<text class="w-ax" x="4" y="' + (y + 4).toFixed(1) + '">' + kgTxt(ertek) + '</text>';
+    }
 
     var pts = list.map(function (x) { return X(x.t).toFixed(1) + ',' + Y(x.kg).toFixed(1); });
     if (list.length > 1) {
@@ -1684,16 +1738,54 @@
       out += '<circle class="w-dot' + (i === list.length - 1 ? ' is-last' : '') + '" cx="' + X(x.t).toFixed(1) +
         '" cy="' + Y(x.kg).toFixed(1) + '" r="' + (i === list.length - 1 ? 5 : 3.2) + '"/>';
     });
-    var cim = function (t) {
-      var d = new Date(t);
-      return (d.getMonth() + 1) + '.' + d.getDate() + '.';
-    };
-    out += '<text class="w-ax" x="' + L + '" y="' + (B + 18) + '">' + cim(t0) + '</text>';
+    out += '<text class="w-ax" x="' + L + '" y="' + (B + 18) + '">' + wDatum(t0) + '</text>';
+    if (list.length > 2) {
+      var kt = list[Math.floor((list.length - 1) / 2)].t;
+      out += '<text class="w-ax" x="' + X(kt).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + wDatum(kt) + '</text>';
+    }
     if (list.length > 1) {
-      out += '<text class="w-ax" x="' + R + '" y="' + (B + 18) + '" text-anchor="end">' + cim(t1) + '</text>';
+      out += '<text class="w-ax" x="' + R + '" y="' + (B + 18) + '" text-anchor="end">' + wDatum(t1) + '</text>';
     }
     out += '<text class="w-ax" x="160" y="' + (H - 6) + '" text-anchor="middle">' + list.length + ' mérés, kg</text>';
+
+    /* A kiirt ertek. A dobozt a lap szelein BEFELE toljuk, kulonben levagodik. */
+    if (wPick !== null && wPick >= 0 && wPick < list.length) {
+      var p = list[wPick], px = X(p.t), py = Y(p.kg);
+      var bw = 76, bh = 34;
+      var bx = Math.min(W - 4 - bw, Math.max(4, px - bw / 2));
+      var by = py - bh - 12;
+      if (by < 2) { by = py + 12; }
+      out += '<line class="w-pick-line" x1="' + px.toFixed(1) + '" y1="' + T + '" x2="' + px.toFixed(1) + '" y2="' + B + '"/>';
+      out += '<circle class="w-pick-dot" cx="' + px.toFixed(1) + '" cy="' + py.toFixed(1) + '" r="6.2"/>';
+      out += '<rect class="w-pick-box" x="' + bx.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw + '" height="' + bh + '" rx="9"/>';
+      out += '<text class="w-pick-kg" x="' + (bx + bw / 2).toFixed(1) + '" y="' + (by + 15).toFixed(1) + '" text-anchor="middle">' + kgTxt(p.kg) + ' kg</text>';
+      out += '<text class="w-pick-nap" x="' + (bx + bw / 2).toFixed(1) + '" y="' + (by + 27).toFixed(1) + '" text-anchor="middle">' + p.key + '</text>';
+      svg.setAttribute('aria-label', 'Testsúly alakulása. Kiválasztva: ' + p.key + ', ' + kgTxt(p.kg) + ' kg.');
+    } else {
+      svg.setAttribute('aria-label', 'Testsúly alakulása');
+    }
     svg.innerHTML = out;
+  }
+
+  /* Az erintes/eger helyebol a LEGKOZELEBBI merest keressuk ki. A viewBox 320
+     szeles, a lap viszont rugalmas, ezert a kattintast at kell szamolni. */
+  function wTalalat(e) {
+    if (!wGeo || !wGeo.lista.length) { return; }
+    var r = $('weightChart').getBoundingClientRect();
+    if (!r.width) { return; }
+    var x = (e.clientX - r.left) / r.width * 320;
+    var best = 0, bd = Infinity;
+    wGeo.lista.forEach(function (p, i) {
+      var d = Math.abs(wGeo.X(p.t) - x);
+      if (d < bd) { bd = d; best = i; }
+    });
+    if (wPick !== best) { wPick = best; drawWeightChart(wGeo.lista); }
+  }
+
+  function wTalalatTorol() {
+    if (wPick === null) { return; }
+    wPick = null;
+    drawWeightChart(wGeo ? wGeo.lista : []);
   }
 
   function openWeightSheet() {
@@ -1981,6 +2073,16 @@
     $('remEve').addEventListener('change', function () { state.settings.remEve = $('remEve').checked; save(); });
     $('remStreak').addEventListener('change', function () { state.settings.remStreak = $('remStreak').checked; save(); });
     $('wAdd').addEventListener('click', openWeightSheet);
+    var wSvg = $('weightChart');
+    wSvg.addEventListener('pointerdown', wTalalat);
+    wSvg.addEventListener('pointermove', function (e) {
+      /* Egerrel hoverre is kovet, ujjal csak huzas kozben: igy a fuggoleges
+         gorgetes nem akad meg a grafikonon. */
+      if (e.pointerType === 'mouse' || e.buttons) { wTalalat(e); }
+    });
+    wSvg.addEventListener('pointerleave', function (e) {
+      if (e.pointerType === 'mouse') { wTalalatTorol(); }
+    });
     $('wEye').addEventListener('click', function () {
       state.settings.wHide = !state.settings.wHide;
       save();

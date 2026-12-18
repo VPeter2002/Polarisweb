@@ -709,7 +709,20 @@ body.gate-open{overflow:hidden;}
 .w-grid{stroke:var(--line);stroke-width:1;}
 .w-ax{fill:var(--ink-soft);font-size:11px;font-family:"Nunito",sans-serif;}
 .w-empty{fill:var(--ink-soft);font-size:13px;font-family:"Nunito",sans-serif;}
-.chart-card #weightChart{margin-top:4px;}
+.w-osszes{
+  margin:2px 0 0;padding:7px 10px;border-radius:12px;
+  font-size:12.5px;line-height:1.45;color:var(--ink-soft);background:var(--paper);
+}
+.w-osszes.is-le{background:var(--leaf-soft);color:var(--leaf-dark);}
+.w-osszes.is-fel{background:var(--amber-soft);color:var(--amber-dark);}
+.w-osszes b{font-family:"Fredoka","Nunito",sans-serif;}
+/* A kivalasztott pont kiirasa: erintesre vagy hoverre jelenik meg. */
+.w-pick-line{stroke:var(--leaf);stroke-width:1.5;stroke-dasharray:3 3;opacity:.7;}
+.w-pick-dot{fill:var(--leaf);stroke:var(--paper-2);stroke-width:2.6;}
+.w-pick-box{fill:var(--ink);opacity:.92;}
+.w-pick-kg{fill:#fff;font-size:12.5px;font-weight:700;font-family:"Fredoka","Nunito",sans-serif;}
+.w-pick-nap{fill:#fff;opacity:.8;font-size:10.5px;font-family:"Nunito",sans-serif;}
+.chart-card #weightChart{margin-top:4px;cursor:pointer;touch-action:pan-y;}
 .chart-card .btn-wide{margin-top:10px;}
 .w-sor{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px;}
 .w-sor:last-child{border-bottom:0;}
