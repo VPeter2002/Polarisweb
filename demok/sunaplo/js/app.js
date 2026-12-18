@@ -512,7 +512,35 @@
     $('suniMsg').textContent = line.text;
     setSuniMood(document.querySelector('#suniCard .suni-slot'), line.mood);
 
+    renderAtvaltas(t.kcal);
     renderMeals();
+  }
+
+  /* Az atvaltas-kartya a nap minden pillanataban ott van, es minden
+     naplozassal egyutt frissul (a renderMa hivja, az pedig minden mentes utan
+     lefut). A KET pelda viszont a napbol sorsolodik, nem a szambol: igy nem
+     ugral at masik peldara attol, hogy ettel egy almat, csak a szamok nonek.
+     Ures napon nincs mit atvaltani, ott a keszlet ures halmazt ad. */
+  function renderAtvaltas(kcal) {
+    var el = $('atvCard');
+    if (!el || !window.ATVALTAS) { return; }
+    var lista = ATVALTAS.peldak(kcal, dayKey(0), 2);
+    if (!lista.length) { el.hidden = true; return; }
+    $('atvKcal').textContent = kcal + ' kcal';
+    var ul = $('atvList');
+    ul.innerHTML = '';
+    lista.forEach(function (p) {
+      var li = document.createElement('li');
+      var ik = document.createElement('span');
+      ik.className = 'atv-ikon';
+      ik.textContent = p.ikon;
+      var sz = document.createElement('span');
+      sz.textContent = p.szoveg;
+      li.appendChild(ik);
+      li.appendChild(sz);
+      ul.appendChild(li);
+    });
+    el.hidden = false;
   }
 
   function renderMeals() {
@@ -1491,7 +1519,7 @@
        reteg kimaradt belole, tehat egy vonalkodos tetelt a naplozasban meg lehetett talalni,
        a receptbe viszont nem lehetett felvenni. A talalatok szama 8-rol 20-ra nott: a lista
        gorgetheto (.rcp-hits max-height 210px, overflow auto), tehat ez nem nyujtja meg a lapot.
-       Peti kerese, 2026-12-18. */
+       A tulajdonos kerese, 2026-12-18. */
     function talalatok() {
       var nyers = ($('rcpQ').value || '').trim();
       var q = PROF.norm(nyers);
