@@ -769,15 +769,47 @@
     return null;
   }
 
+  /* A KIIRT NEV es a TAPERTEK-FORRAS ket kulon dontes (b5fcc3d7). Ez a kereso CSAK a
+     felirathoz szol: akkor fut, ha a tetelnek nincs tapertek-parja, tehat a szamok
+     maradnak a modelle. Feltetel az EGYERTELMUSEG: a tablaink osszes normalizaltan
+     egyezo sora ugyanazt a kisbetus alakot adja. Ket kulonbozo alakra (a bolti
+     csomagban pl. „tejföl”, „tejfól” es „tejfol” is all, harom kulon soron)
+     nem helyettesitunk, mert ott nem tudjuk, melyik a helyes, es egy rossz ekezet
+     rosszabb, mint a hianyzo. A SZAVAK sosem valtoznak, csak az ekezetek, es a modell
+     nagybetus kezdese megmarad -- a cimke tehat nem allit tobbet, mint amit a modell
+     mondott, ezert a tapertek-mondat sem valik tole felrevezetove. */
+  function nevKereso(nev) {
+    var n = PROF.norm(nev);
+    if (!n) { return null; }
+    var alakok = [];
+    function fel(sz) {
+      var k = (sz || '').toLowerCase();
+      if (k && alakok.indexOf(k) === -1) { alakok.push(k); }
+    }
+    /* A sajat etelek es a FOODS mar a tapertek-agon lefutottak (ugyanaz az egyezes),
+       ezert itt a ket nagy tabla marad: az USDA teljes vegigolvasassal (a tapertek-ag
+       ott csak az elso ot talalatot nezi), es az OFF, amit a Professzor eddig nem nezett. */
+    if (window.USDA && USDA.nevAlakok) { USDA.nevAlakok(nev).forEach(fel); }
+    if (window.OFF && OFF.nevAlakok) { OFF.nevAlakok(nev).forEach(fel); }
+    if (alakok.length !== 1) { return null; }
+    var k = alakok[0];
+    if (k === n) { return null; }
+    return /^[A-ZÁÉÍÓÖŐÚÜŰ]/.test(nev) ? k.charAt(0).toUpperCase() + k.slice(1) : k;
+  }
+
   function profBecsles(szoveg, kepFile) {
     var out = $('profOut');
     out.innerHTML = '<div class="prof-eredmeny"><p class="prof-ertes">' +
       (kepFile ? 'Nézem a képet...' : 'Gondolkodom rajta...') + '</p></div>';
-    /* Az alapanyag-tabla kell a nev-egyeztetéshez, de ha nem jon le, a becsles attol meg megy. */
-    (window.USDA ? USDA.betolt() : Promise.resolve()).catch(function () {}).then(function () {
+    /* A ket tabla kell a nev- es tapertek-egyeztetéshez, de ha nem jon le, a becsles
+       attol meg megy: ilyenkor egyszeruen marad a modell sajat neve es szama. */
+    Promise.all([
+      window.USDA ? USDA.betolt() : Promise.resolve(),
+      window.OFF ? OFF.betolt() : Promise.resolve()
+    ]).catch(function () {}).then(function () {
       return AI.kepElokeszit(kepFile);
     }).then(function (kep) {
-    return AI.becsul(szoveg, tablaKereso, kep).then(function (r) {
+    return AI.becsul(szoveg, { tapertek: tablaKereso, nev: nevKereso }, kep).then(function (r) {
       if (r && !r.hiba && r.allapot !== 'nincs') { profKiir(r); return; }
       var helyi = PROF.becsul(szoveg);
       helyi.forras = 'helyi';
@@ -828,6 +860,10 @@
         : 'Ezt a leírásból becsültem meg' + (profKepUrl ? ', nem a fotóból' : '') + '. ';
       if (r.tablabolDb) {
         ertes += '<b>' + r.tablabolDb + ' tételnél a tápérték a saját táblánkból jön</b>, nem becslésből. ';
+      }
+      if (r.nevIgazitottDb) {
+        ertes += '<b>' + r.nevIgazitottDb + ' tételnél csak a nevet írtam át a táblánk helyesírására</b>, ' +
+          'a tápérték ott az én becslésem. ';
       }
       if (r.megjegyzes) { ertes += r.megjegyzes + ' '; }
     } else {
@@ -1400,23 +1436,44 @@
       });
     }
 
+    /* A hozzavalo-kereso UGYANAZT a halmazt lassa, mint a naplozas keresoje: sajat etelek
+       es magyar fogasok elol, utana az alapanyag-tabla, vegul a bolti csomag. Eddig a bolti
+       reteg kimaradt belole, tehat egy vonalkodos tetelt a naplozasban meg lehetett talalni,
+       a receptbe viszont nem lehetett felvenni. A talalatok szama 8-rol 20-ra nott: a lista
+       gorgetheto (.rcp-hits max-height 210px, overflow auto), tehat ez nem nyujtja meg a lapot.
+       Peti kerese, 2026-12-18. */
     function talalatok() {
-      var q = PROF.norm(($('rcpQ').value || '').trim());
+      var nyers = ($('rcpQ').value || '').trim();
+      var q = PROF.norm(nyers);
       var ul = $('rcpHits');
       if (q.length < 2) { ul.innerHTML = ''; return; }
+      var MAX = 20;
       var hits = allFoods().filter(function (f) {
-        return PROF.norm(f.name).indexOf(q) !== -1;
-      }).slice(0, 8);
-      if (hits.length < 8) {
+        return PROF.norm(f.name).indexOf(q) !== -1 || PROF.norm(f.brand || '').indexOf(q) !== -1;
+      }).slice(0, MAX);
+      if (hits.length < MAX) {
         if (!USDA.allapot().betoltve) {
           USDA.betolt().then(function () { talalatok(); });
         } else {
-          USDA.keres(q, 8 - hits.length).forEach(function (f) { hits.push(f); });
+          USDA.keres(nyers, MAX - hits.length).forEach(function (f) { hits.push(f); });
+        }
+      }
+      if (hits.length < MAX) {
+        if (!OFF.allapot().betoltve) {
+          OFF.betolt().then(function () { talalatok(); });
+        } else {
+          var megvan = {};
+          hits.forEach(function (f) { if (f.code) { megvan[f.code] = 1; } });
+          OFF.keres(nyers, MAX - hits.length).forEach(function (f) {
+            if (!megvan[f.code]) { megvan[f.code] = 1; hits.push(f); }
+          });
         }
       }
       ul.innerHTML = hits.map(function (f, i) {
-        var cimke = f.src === 'usda' ? ' <span class="h-src">alapanyag</span>' : '';
-        return '<li data-hit="' + i + '"><span>' + f.name + cimke + '</span>' +
+        var cimke = f.src === 'usda' ? ' <span class="h-src">alapanyag</span>'
+          : (f.src === 'off' || f.src === 'off-elo') ? ' <span class="h-src">bolti</span>' : '';
+        var marka = f.brand ? ' <span class="h-marka">' + f.brand + '</span>' : '';
+        return '<li data-hit="' + i + '"><span>' + f.name + marka + cimke + '</span>' +
           '<span class="h-kcal">' + f.kcal + ' kcal / 100 g</span></li>';
       }).join('') || '<li class="rcp-ures" style="cursor:default">Ezt még nem ismerem. Vedd fel saját ételként.</li>';
       ul.querySelectorAll('[data-hit]').forEach(function (li) {

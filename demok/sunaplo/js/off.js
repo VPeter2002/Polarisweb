@@ -71,6 +71,24 @@ window.OFF = (function () {
     return elol.concat(ki).slice(0, max).map(sorToFood);
   }
 
+  /* A KIIRT NEV es a TAPERTEK-FORRAS ket kulon dontes (b5fcc3d7 kartya). Ehhez a
+     TELJES tablat kell vegigolvasni, nem a keres() top-N-jet: egy levagott talalati
+     lista EGYETLEN irasmodot mutatna ott is, ahol tobb van, tehat pont az
+     egyertelmuseget mernenk el rosszul. Visszaad: a normalizaltan EGYEZO sorok
+     kisbetus irasmodjai, ismetles nelkul. */
+  function nevAlakok(nev) {
+    var n = norm(nev), ki = [];
+    if (!sorok || !n) { return ki; }
+    for (var i = 0; i < sorok.length; i++) {
+      var s = sorok[i][1];
+      if (norm(s) === n) {
+        var k = (s || '').toLowerCase();
+        if (ki.indexOf(k) === -1) { ki.push(k); }
+      }
+    }
+    return ki;
+  }
+
   function kod(c) {
     if (!kodIndex) { return null; }
     var r = kodIndex[String(c)];
@@ -108,5 +126,6 @@ window.OFF = (function () {
     return { betoltve: !!sorok, darab: sorok ? sorok.length : 0, hiba: hiba };
   }
 
-  return { alap: alap, betolt: betolt, keres: keres, kod: kod, elo: elo, allapot: allapot };
+  return { alap: alap, betolt: betolt, keres: keres, kod: kod, elo: elo,
+           nevAlakok: nevAlakok, allapot: allapot };
 })();

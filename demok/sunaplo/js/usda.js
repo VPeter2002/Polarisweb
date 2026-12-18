@@ -75,9 +75,25 @@ window.USDA = (function () {
     return hu0.concat(hu1, en).slice(0, max).map(sorToFood);
   }
 
+  /* Ugyanaz a cel, mint az OFF retegben: a KIIRT nevhez kell az osszes normalizaltan
+     egyezo irasmod, teljes tablabol, hogy az egyertelmuseget meg lehessen merni.
+     A nev itt is ugy all ossze, ahogy a sorToFood csinalja (magyar nev, ha van). */
+  function nevAlakok(nev) {
+    var n = norm(nev), ki = [];
+    if (!sorok || !n) { return ki; }
+    for (var i = 0; i < sorok.length; i++) {
+      var s = sorok[i][2] || sorok[i][1];
+      if (norm(s) === n) {
+        var k = (s || '').toLowerCase();
+        if (ki.indexOf(k) === -1) { ki.push(k); }
+      }
+    }
+    return ki;
+  }
+
   function allapot() {
     return { betoltve: !!sorok, darab: sorok ? sorok.length : 0, hiba: hiba };
   }
 
-  return { betolt: betolt, keres: keres, allapot: allapot, norm: norm };
+  return { betolt: betolt, keres: keres, nevAlakok: nevAlakok, allapot: allapot, norm: norm };
 })();

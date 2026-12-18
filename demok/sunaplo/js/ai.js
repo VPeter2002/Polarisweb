@@ -58,22 +58,32 @@ window.AI = (function () {
   }
 
   /* A modell azt mondja meg, MI es MENNYI; a tapertek viszont a sajat tablainkbol
-     jojjon, ha ismerjuk a tetelt: azok mert adatok, a modell szama becsles. Mellekes
-     haszon, hogy a nev is a mi helyesirasunkkal jelenik meg (a modell hol ekezetesen,
-     hol anelkul irja ugyanazt a szot). Merve 2026-12-17. */
-  function tablahozIgazit(tetelek, kereso) {
-    if (!kereso) { return tetelek; }
+     jojjon, ha ismerjuk a tetelt: azok mert adatok, a modell szama becsles. Merve
+     2026-12-17.
+     2026-12-18 (b5fcc3d7): a MEGJELENITETT NEV es a TAPERTEK-FORRAS ketto kulon dontes.
+     Ha a tetelnek van tapertek-parja, onnan jon a nev is (valtozatlan ag). Ha NINCS,
+     a szamok maradnak a modelle, de a nev attol meg a mi irasmodunkra hozhato, amikor
+     a tablaban egyertelmu az alak -- erre valo a nev-kereso, es csak az ekezeteket
+     valtoztatja, a szavakat soha. */
+  function tablahozIgazit(tetelek, keresok) {
+    var tapKereso = keresok && (keresok.tapertek || (typeof keresok === 'function' ? keresok : null));
+    var nevKereso = keresok && keresok.nev;
+    if (!tapKereso && !nevKereso) { return tetelek; }
     return tetelek.map(function (t) {
-      var f = kereso(t.nev);
-      if (!f) { return t; }
-      var k = t.g / 100;
-      t.nev = f.name;
-      t.kcal = Math.round(f.kcal * k);
-      t.p = r1(f.p * k);
-      t.c = r1(f.c * k);
-      t.f = r1(f.f * k);
-      t.food = f;
-      t.tablabol = true;
+      var f = tapKereso ? tapKereso(t.nev) : null;
+      if (f) {
+        var k = t.g / 100;
+        t.nev = f.name;
+        t.kcal = Math.round(f.kcal * k);
+        t.p = r1(f.p * k);
+        t.c = r1(f.c * k);
+        t.f = r1(f.f * k);
+        t.food = f;
+        t.tablabol = true;
+        return t;
+      }
+      var nev = nevKereso ? nevKereso(t.nev) : null;
+      if (nev && nev !== t.nev) { t.nev = nev; t.nevIgazitva = true; }
       return t;
     });
   }
@@ -83,6 +93,7 @@ window.AI = (function () {
     r.tetelek.forEach(function (t) { o.kcal += t.kcal; o.p += t.p; o.c += t.c; o.f += t.f; });
     r.ossze = { kcal: o.kcal, p: r1(o.p), c: r1(o.c), f: r1(o.f) };
     r.tablabolDb = r.tetelek.filter(function (t) { return t.tablabol; }).length;
+    r.nevIgazitottDb = r.tetelek.filter(function (t) { return t.nevIgazitva; }).length;
     return r;
   }
 
@@ -114,7 +125,8 @@ window.AI = (function () {
   }
 
   /* Mindig teljesul: hiba eseten hiba-objektum, hogy a hivo visszaeshessen. */
-  function becsul(leiras, kereso, kep) {
+  /* keresok: { tapertek: fn(nev)->food|null, nev: fn(nev)->irasmod|null } */
+  function becsul(leiras, keresok, kep) {
     return fetch(VEGPONT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -125,7 +137,7 @@ window.AI = (function () {
       if (x.st === 200 && x.d && x.d.becsles) {
         var r = atalakit(x.d.becsles);
         r.kepbol = !!x.d.kepbol;
-        r.tetelek = tablahozIgazit(r.tetelek, kereso);
+        r.tetelek = tablahozIgazit(r.tetelek, keresok);
         return ujraOsszegez(r);
       }
       return { hiba: (x.d && x.d.hiba) || 'ismeretlen', uzenet: (x.d && x.d.uzenet) || '' };
