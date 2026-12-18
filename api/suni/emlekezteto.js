@@ -118,6 +118,76 @@ async function probaKuldes(req, res, pak) {
   return json(res, 200, { ok: true, proba: true, ment });
 }
 
+/* EGYSZERI, kezzel inditott level. Harom dolog kulon all, es ez szandekos:
+   a CIMZETT a tablabol jon (egy letezo, aktiv fiok email-egyezese), a SZOVEG
+   innen, a kodbol, a JOGOSULTSAG pedig ugyanaz, mint a napi kuldesnel. Igy sem
+   cimet, sem tartalmat nem lehet a hivasbol beinjektalni, tehat ez a kapcsolo
+   akkor sem valik nyilt levelkuldove, ha az URL kiszivarog.
+   A dedupe sor sav='egyedi' ertekkel megy be, ezert egy fiok egy napon egyetlen
+   egyszeri levelet kaphat, barhanyszor hivjak meg. */
+const EGYEDI_SZOVEGEK = {
+  koszonto: [
+    'Bogáncs vagyok, a sünöd a Sünaplóban. Gondoltam, bemutatkozom rendesen.',
+    '',
+    'Egész nap a leveles kupac alatt szuszogok, és onnan figyelem, mi kerül a '
+    + 'naplódba. Ha beírsz valamit, az nekem jó nap.',
+    '',
+    'A dolgom ennyi: számolom a napokat, és ha egy kimarad, szólok. Nem '
+    + 'kiabálok, nem sértődöm meg, legfeljebb összegömbölyödöm egy kicsit. Egy '
+    + 'sün ráér.',
+    '',
+    'Ha nem kérsz a leveleimből, a lap alján egy kattintás és csendben maradok. '
+    + 'Nem veszem a szívemre, a tüskéim vastagok.',
+  ].join('\n'),
+};
+
+async function egyediKuldes(req, res) {
+  const cimke = String((req.query && req.query.egyedi) || '');
+  const szoveg = EGYEDI_SZOVEGEK[cimke];
+  if (!szoveg) {
+    return json(res, 400, { error: 'Nincs ilyen egyedi szoveg', keszlet: Object.keys(EGYEDI_SZOVEGEK) });
+  }
+  const kinek = String((req.query && req.query.kinek) || '').trim().toLowerCase();
+  if (!kinek) return json(res, 400, { error: 'Hianyzik a kinek parameter' });
+
+  const { nap: ma } = budapest(new Date());
+  const fiokok = await sb(
+    'suni_fiokok?aktiv=eq.true&level_kikapcsolva=eq.false'
+    + '&select=id,email,nev,leiratkozas_token&limit=200'
+  );
+  const f = (fiokok || []).find((x) => String(x.email || '').toLowerCase() === kinek);
+  if (!f) return json(res, 404, { error: 'Nincs ilyen aktiv, levelet fogado fiok' });
+
+  // Eloszor a foglalas, utana a kuldes: egy sikeres level utan elbukott beiras
+  // azt jelentene, hogy a kovetkezo hivas ujra kuld.
+  try {
+    await sb('suni_levelek', {
+      method: 'POST',
+      body: { fiok_id: f.id, nap: ma, sav: 'egyedi', csoport: 'uzenet', szoveg },
+    });
+  } catch (e) {
+    if (/^Supabase 409/.test(e.message || '')) {
+      return json(res, 200, { ok: true, kuldve: 0, megjegyzes: 'ma mar ment egyedi level ennek a fioknak' });
+    }
+    throw e;
+  }
+
+  try {
+    await kuld({
+      cim: f.email, nev: f.nev, szoveg, csoport: 'uzenet',
+      sorozat: 0, leiratToken: f.leiratkozas_token,
+    });
+  } catch (e) {
+    await sb(`suni_levelek?fiok_id=eq.${f.id}&nap=eq.${ma}&sav=eq.egyedi`, { method: 'DELETE' });
+    throw e;
+  }
+  // A cimzettet csak takarva irjuk vissza: a valasz naplokba is bekerulhet.
+  return json(res, 200, {
+    ok: true, kuldve: 1, cimke,
+    cimzett: String(f.email).replace(/^(.)[^@]*(@.*)$/, '$1***$2'),
+  });
+}
+
 module.exports = async function handler(req, res) {
   if (!jogosult(req)) return json(res, 401, { error: 'Unauthorized' });
   try {
@@ -129,6 +199,7 @@ module.exports = async function handler(req, res) {
     }
 
     if (req.query && req.query.proba) return probaKuldes(req, res, pak);
+    if (req.query && req.query.egyedi) return egyediKuldes(req, res);
 
     const sav = melyikSav(ora);
     if (!sav) return json(res, 200, { ok: true, ma, ora, sav: null, kuldve: 0, megjegyzes: 'savon kivuli ora' });

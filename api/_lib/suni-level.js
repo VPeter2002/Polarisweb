@@ -20,6 +20,10 @@ const ARC = {
               targy: 'Bogáncs összegömbölyödött a sarokban' },
   drama:    { szin: '#D96B4F', halvany: '#FBE7E0', kicker: 'A sorozat veszélyben',
               targy: 'A sorozatod ma lejár' },
+  // Egyszeri, kezzel inditott uzenet. Nem emlekezteto, ezert sajat felcime es
+  // targya van: a napi levelek hangnemet nem szabad ravetiteni.
+  uzenet:   { szin: '#5AA64B', halvany: '#E8F3E2', kicker: 'Bogáncs üzen',
+              targy: 'Bogáncs küldött neked pár sort' },
 };
 
 function arc(csoport) { return ARC[csoport] || ARC.napi; }
@@ -68,7 +72,7 @@ function html({ nev, szoveg, csoport, sorozat, leiratToken }) {
         <tr><td style="padding:14px 24px 0;">
           <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
             <tr><td style="background:#F4EFE6;border-radius:16px;padding:18px 20px;font:400 16px/1.6 ${betu};color:#2A2724;">
-              ${escapeHtml(szoveg)}
+              ${escapeHtml(szoveg).replace(/\n/g, '<br>')}
             </td></tr>
           </table>
         </td></tr>
