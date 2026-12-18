@@ -141,7 +141,6 @@ main{padding:18px 16px calc(var(--tab-h) + 28px);}
 }
 .atv-list li + li{border-top:1px dashed var(--line-2);}
 .atv-ikon{font-size:19px;line-height:1.2;flex:none;}
-.atv-note{margin:9px 0 0;font-size:11.5px;color:var(--ink-soft);}
 
 /* ---------- calorie ring ---------- */
 .ring-block{position:relative;width:236px;margin:6px auto 4px;}

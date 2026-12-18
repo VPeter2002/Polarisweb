@@ -512,21 +512,27 @@
     $('suniMsg').textContent = line.text;
     setSuniMood(document.querySelector('#suniCard .suni-slot'), line.mood);
 
-    renderAtvaltas(t.kcal);
+    renderAtvaltas(left);
     renderMeals();
   }
 
   /* Az atvaltas-kartya a nap minden pillanataban ott van, es minden
      naplozassal egyutt frissul (a renderMa hivja, az pedig minden mentes utan
      lefut). A KET pelda viszont a napbol sorsolodik, nem a szambol: igy nem
-     ugral at masik peldara attol, hogy ettel egy almat, csak a szamok nonek.
-     Ures napon nincs mit atvaltani, ott a keszlet ures halmazt ad. */
-  function renderAtvaltas(kcal) {
+     ugral at masik peldara attol, hogy ettel egy almat, csak a szamok valtoznak.
+     A szam a MARADEK, ugyanaz, ami a gyuru kozepen all. Ha a nap atlepte a
+     celt, a maradek negativ: ilyenkor a tulepes megy at peldakba, de ki van
+     irva, hogy az mar a celon felul van. Pontosan a celon (0 kcal) nincs mit
+     atvaltani, ott a keszlet ures halmazt ad. */
+  function renderAtvaltas(maradek) {
     var el = $('atvCard');
     if (!el || !window.ATVALTAS) { return; }
+    var felul = maradek < 0;
+    var kcal = Math.abs(maradek);
     var lista = ATVALTAS.peldak(kcal, dayKey(0), 2);
     if (!lista.length) { el.hidden = true; return; }
-    $('atvKcal').textContent = kcal + ' kcal';
+    $('atvKicker').textContent = felul ? 'A célon felül' : 'Ami ma még belefér';
+    $('atvKcal').textContent = (felul ? '+' : '') + kcal + ' kcal';
     var ul = $('atvList');
     ul.innerHTML = '';
     lista.forEach(function (p) {
