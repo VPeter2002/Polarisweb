@@ -7,6 +7,12 @@
 # A sav-dontes a VEGPONTBAN szuletik budapesti ora szerint, nem itt: a GitHub
 # cronja UTC-ben jar es nem ismeri a nyari idoszamitast. A lenti idopontok
 # mindket evszakban a sav belsejebe esnek.
+# A ket fejlec EGYUTT megy, es ez atmeneti allapot. A vegpont jogosult()-ja:
+# ha van CRON_SECRET, a Bearert keri; ha NINCS, a x-vercel-cron fejlecre esik
+# vissza. Amig a titok nem kerul be a hosztingba, a Bearer 401-et kap, tehat a
+# tartalek-korok nem fognanak meg egy elmaradt Vercel-cront (merve 2026-12-18:
+# a 19:00 UTC-s cron nem sult el, az esti level csak kezi hivasra ment ki).
+# Amint a titok bekerul, a Bearer veszi at, es ez a sor elhagyhato.
 #   08:00 UTC -> 09:00 (tel) / 10:00 (nyar)  -- reggeli sav (9-12)
 #   09:30 UTC -> 10:30 (tel) / 11:30 (nyar)  -- reggeli tartalek
 #   18:30 UTC -> 19:30 (tel) / 20:30 (nyar)  -- esti tartalek (18-22)
@@ -29,6 +35,7 @@ jobs:
         run: |
           kod=$(curl -sS --max-time 60 -o /tmp/valasz.json -w '%{http_code}' \
             -H "Authorization: Bearer ${{ secrets.SUNI_CRON_SECRET }}" \
+            -H "x-vercel-cron: 1" \
             "https://www.polarisweb.hu/api/suni/emlekezteto")
           echo "HTTP $kod"
           cat /tmp/valasz.json
