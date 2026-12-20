@@ -102,7 +102,12 @@ window.FIOK = (function () {
     });
     var test = { token: fiok.token, ota: ota, napok: napok };
     if ((s.suly || 0) > otaMs) { test.suly = { ertekek: state.weights || {} }; }
-    if ((s.sajat || 0) > otaMs) { test.sajat = { lista: state.own || [] }; }
+    if ((s.sajat || 0) > otaMs) {
+      /* A `torolt` nem elhagyhato: a szerver a HIANYZO tetelbol nem kovetkeztet
+         torlesre (egy elavult keszulek rovidebb listaja igy nem tudja kiuriteni a
+         tobbit), tehat a torlest kifejezetten meg kell neveznie a kliensnek. */
+      test.sajat = { lista: state.own || [], torolt: state.ownDeleted || [] };
+    }
     if ((s.profil || 0) > otaMs) {
       test.profil = {
         nev: state.profile && state.profile.nev,

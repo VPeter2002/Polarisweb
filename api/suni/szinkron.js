@@ -110,13 +110,25 @@ module.exports = async function handler(req, res) {
 
     /* ---- 3. feltoltes: sajat etelek es receptek ---- */
     const sajat = body.sajat && Array.isArray(body.sajat.lista) ? body.sajat.lista.slice(0, 300) : null;
+    /* Torles: a kliens KIFEJEZETTEN megnevezi, mit vett ki. Szandekosan nem a naplo
+       mintajat kovetjuk (ott a hianyzo eid torlest jelent), mert a sajat etelek listaja
+       nem napra bontott: egy elavult keszulek rovidebb listaja igy az egesz keszletet
+       kiuritene. A `torolve=true` sor marad a tablaban, a lehuzas szuri. */
+    const sajatTorolt = body.sajat && Array.isArray(body.sajat.torolt)
+      ? body.sajat.torolt.map((x) => String(x || '')).filter(eidOk).slice(0, 300)
+      : [];
+    if (sajatTorolt.length) {
+      await sb(`suni_sajat_etelek?fiok_id=eq.${fiok.id}&oid=in.(${sajatTorolt.join(',')})`, {
+        method: 'PATCH', body: { torolve: true, frissitve: most },
+      });
+    }
     if (sajat && sajat.length) {
       await sb('suni_sajat_etelek?on_conflict=fiok_id,oid', {
         method: 'POST',
         prefer: 'resolution=merge-duplicates',
         body: sajat.map((x) => ({
           fiok_id: fiok.id, oid: String((x && x.id) || ''), adat: x, torolve: false, frissitve: most,
-        })).filter((x) => eidOk(x.oid)),
+        })).filter((x) => eidOk(x.oid) && !sajatTorolt.includes(x.oid)),
       });
     }
 

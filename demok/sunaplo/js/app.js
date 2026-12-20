@@ -60,6 +60,15 @@
     if (!state.settings) { state.settings = { remEve: true, remStreak: true }; }
     if (typeof state.settings.wHide !== 'boolean') { state.settings.wHide = false; }
     if (!state.own) { state.own = []; }
+    /* A sajat etelek torlese ket helyen kell, hogy nyoma legyen: a listabol kivesszuk,
+       az ID-t viszont megjegyezzuk, amig a szerver vissza nem igazolta. Enelkul a
+       kovetkezo TELJES lehuzas (uj keszulek, ujra-belepes) visszahozna a torolt tetelt,
+       mert a szerver sora `torolve=false` maradna. */
+    if (!state.ownDeleted) { state.ownDeleted = []; }
+    /* Eloekeszitett (piszkozat) tetelek: este osszerakott reggeli, amit masnap egy
+       koppintassal lehet naplozni. Szandekosan CSAK a keszuleken el, nem szinkronizalt:
+       egy fel kesz etkezes nem valo at a tobbi eszkozre. */
+    if (!state.drafts) { state.drafts = []; }
     /* A rollQuests() a state.quests.date-et olvassa, ezert egy quests nelkuli
        mentett allapot a BETOLTESKOR dob, es a lap uresen marad (merve QA-ban
        2026-12-18: app.js:329, feher lap, nem csak hianyzo napi kuldetesek). */
@@ -121,7 +130,10 @@
     if (v.sajat && v.sajat.length) {
       var ismert = {};
       state.own.forEach(function (x) { ismert[x.id] = true; });
-      v.sajat.forEach(function (x) { if (x && x.id && !ismert[x.id]) { state.own.push(x); } });
+      var torolt = state.ownDeleted || [];
+      v.sajat.forEach(function (x) {
+        if (x && x.id && !ismert[x.id] && torolt.indexOf(x.id) < 0) { state.own.push(x); }
+      });
     }
     if (v.profil) {
       if (v.profil.celok) { state.goals = v.profil.celok; }
@@ -143,7 +155,7 @@
       if (state.sync.napok[k] <= ms) { delete state.sync.napok[k]; }
     });
     if (state.sync.suly <= ms) { state.sync.suly = 0; }
-    if (state.sync.sajat <= ms) { state.sync.sajat = 0; }
+    if (state.sync.sajat <= ms) { state.sync.sajat = 0; state.ownDeleted = []; }
     if (state.sync.profil <= ms) { state.sync.profil = 0; }
     lenyomatokFrissit(false);
     tarol();
@@ -656,6 +668,7 @@
     list.slice(0, 60).forEach(function (f) {
       var li = document.createElement('li');
       li.tabIndex = 0;
+      var sajatE = state.own.some(function (x) { return x.id === f.id; });
       var meta = [];
       if (f.brand) { meta.push(f.brand); }
       if (f.src === 'usda' && f.eredeti && f.eredeti !== f.name) { meta.push(f.eredeti); }
@@ -669,7 +682,22 @@
         (f.recept ? '<span class="fl-tag">recept</span>' : '') +
         (f.code ? '<span class="fl-tag">kód</span>' : '') +
         (f.src === 'usda' ? '<span class="fl-tag">alapanyag</span>' : '') +
-        '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>';
+        '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>' +
+        (sajatE ? '<button class="fl-del" type="button" aria-label="Torles" title="Torles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>' : '');
+      if (sajatE) {
+        /* A kuka a sor BELSEJEBEN all, tehat a kattintasa felmenne a sorra is es
+           megnyitna a naplozo lapot: a stopPropagation nelkul a torles utan egy
+           mar nem letezo etel lapja nyilna ki. */
+        li.querySelector('.fl-del').addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (!window.confirm('Torlod ezt a sajat etelt? A korabbi naplobejegyzesek megmaradnak.')) { return; }
+          state.own = state.own.filter(function (x) { return x.id !== f.id; });
+          if (state.ownDeleted.indexOf(f.id) < 0) { state.ownDeleted.push(f.id); }
+          save();
+          renderFoodList();
+          toast('Torolve.');
+        });
+      }
       li.addEventListener('click', function () { openAddSheet(f); });
       li.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { openAddSheet(f); } });
       ul.appendChild(li);
@@ -705,9 +733,9 @@
       (food.recept ? ('  ·  recept: ' + food.recept.tetelek.map(function (t) { return t.nev + ' ' + t.g + ' g'; }).join(', ') +
         '  ·  ' + food.recept.keszG + ' g / ' + food.recept.adag + ' adag') : '') + '</p>' +
       '<div class="qty-row">' +
-      '<button class="qty-btn" data-step="-10" type="button" aria-label="Kevesebb">-</button>' +
+      '<button class="qty-btn" data-step="-1" type="button" aria-label="Kevesebb">-</button>' +
       '<span class="qty-wrap"><input class="inp qty-input" id="qtyInput" type="number" min="1" max="3000" value="' + defG + '" aria-label="Mennyiség grammban"><span class="qty-unit">g</span></span>' +
-      '<button class="qty-btn" data-step="10" type="button" aria-label="Több">+</button>' +
+      '<button class="qty-btn" data-step="1" type="button" aria-label="Több">+</button>' +
       '</div>' +
       '<div class="preset-row">' + presets.map(function (p) {
         return '<button class="chip" data-g="' + p[1] + '" type="button">' + p[0] + '</button>';
@@ -718,7 +746,8 @@
         var on = (pendingMeal ? m.id === pendingMeal : i === guessMeal());
         return '<button class="chip' + (on ? ' is-on' : '') + '" data-meal="' + m.id + '" type="button">' + m.name + '</button>';
       }).join('') + '</div>' +
-      '<button class="btn3d btn-wide" id="addConfirm" type="button">Hozzáadom</button>'
+      '<button class="btn3d btn-wide" id="addConfirm" type="button">Hozzáadom</button>' +
+      '<button class="btn-ghost btn-wide" id="addLater" type="button">Előkészítem későbbre</button>'
     );
 
     var upd = function () {
@@ -753,6 +782,21 @@
       var sel = $('sheetBody').querySelector('[data-meal].is-on');
       var meal = sel ? sel.dataset.meal : MEALS[guessMeal()].id;
       commitEntry(food, g, meal);
+    });
+    $('addLater').addEventListener('click', function () {
+      var g = Math.max(1, parseInt($('qtyInput').value, 10) || 0);
+      var sel = $('sheetBody').querySelector('[data-meal].is-on');
+      var meal = sel ? sel.dataset.meal : MEALS[guessMeal()].id;
+      /* A piszkozat a KESZ tetelt tarolja, nem az etel azonositojat: egy kereson
+         talalt OFF- vagy USDA-tetel nincs benne a helyi tablakban, tehat masnap
+         mar nem lenne feloldhato. Igy a szamok pontosan azok maradnak, amiket lattal. */
+      state.drafts.push(makeEntry(food, g, meal));
+      pendingMeal = null;
+      save();
+      closeSheet();
+      renderAll();
+      goScreen('ma');
+      toast('Előkészítve. A Ma képernyőn egy koppintás naplózni.');
     });
   }
 
@@ -1932,9 +1976,75 @@
     toastTimer = setTimeout(function () { $('toast').hidden = true; }, 2200);
   }
 
+  function renderPiszkozat() {
+    var card = $('piszkCard');
+    if (!card) { return; }
+    var lista = state.drafts || [];
+    card.hidden = lista.length === 0;
+    if (!lista.length) { $('piszkLista').innerHTML = ''; return; }
+    var ossz = 0;
+    lista.forEach(function (e) { ossz += e.kcal; });
+    $('piszkSub').textContent = lista.length + ' tétel  ·  ' + ossz + ' kcal';
+    var csoport = {};
+    lista.forEach(function (e) { (csoport[e.meal] = csoport[e.meal] || []).push(e); });
+    var html = '';
+    MEALS.forEach(function (m) {
+      var cs = csoport[m.id];
+      if (!cs) { return; }
+      var k = 0;
+      cs.forEach(function (e) { k += e.kcal; });
+      html += '<div class="piszk-grp">' +
+        '<div class="piszk-grp-top"><b>' + m.name + '</b><span>' + k + ' kcal</span>' +
+        '<button class="chip piszk-log" data-meal="' + m.id + '" type="button">Naplózom</button></div>' +
+        '<ul class="piszk-ul">' + cs.map(function (e) {
+          return '<li><span>' + e.name + '  ·  ' + e.grams + ' g</span>' +
+            '<button class="fl-del" data-eid="' + e.eid + '" type="button" aria-label="Torles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button></li>';
+        }).join('') + '</ul></div>';
+    });
+    $('piszkLista').innerHTML = html;
+    $('piszkLista').querySelectorAll('.piszk-log').forEach(function (b) {
+      b.addEventListener('click', function () { piszkNaploz(b.dataset.meal); });
+    });
+    $('piszkLista').querySelectorAll('[data-eid]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        state.drafts = state.drafts.filter(function (e) { return e.eid !== b.dataset.eid; });
+        save();
+        renderPiszkozat();
+      });
+    });
+  }
+
+  function piszkNaploz(mealId) {
+    var visz = (state.drafts || []).filter(function (e) { return e.meal === mealId; });
+    if (!visz.length) { return; }
+    var key = dayKey(0);
+    if (!state.days[key]) { state.days[key] = { entries: [] }; }
+    var wasEmpty = state.days[key].entries.length === 0;
+    visz.forEach(function (e) {
+      var uj = {};
+      Object.keys(e).forEach(function (k) { uj[k] = e[k]; });
+      /* Uj eid kell: a piszkozat tobbszor is naplozhato lenne, es ket azonos eid
+         a szerveren ugyanaz a sor volna (on_conflict fiok_id,eid). */
+      uj.eid = 'e' + Math.random().toString(36).slice(2, 9);
+      state.days[key].entries.push(uj);
+    });
+    state.drafts = state.drafts.filter(function (e) { return e.meal !== mealId; });
+    var xpBase = wasEmpty ? 15 : 5;
+    addXp(xpBase);
+    var questXp = settleQuests();
+    var newBadges = checkBadges();
+    save();
+    renderAll();
+    goScreen('ma');
+    var msg = '+' + (xpBase + questXp) + ' XP';
+    if (newBadges.length) { msg += '  ·  új jelvény: ' + badgeDef(newBadges[0]).name; }
+    toast(msg);
+  }
+
   function renderAll() {
     renderTop();
     renderMa();
+    renderPiszkozat();
     if (!$('screen-stat').hidden) { renderStat(); }
     if (!$('screen-celok').hidden) { renderCelok(); }
   }
@@ -1953,6 +2063,8 @@
       state.days = {};
       state.weights = {};
       state.own = [];
+      state.ownDeleted = [];
+      state.drafts = [];
       state.sync = { napok: {}, alap: {}, suly: 0, sajat: 0, profil: 0, ota: null };
       if (szerver.celok) { state.goals = szerver.celok; }
       if (szerver.beallitasok) { state.settings = szerver.beallitasok; }
