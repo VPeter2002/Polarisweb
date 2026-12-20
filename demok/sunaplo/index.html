@@ -423,6 +423,29 @@
   </div>
 </div>
 
+<!-- Egyszeri ujdonsag-ablak. A "mar lattam" jel keszulekenkent all (localStorage),
+     nem a szinkronizalt allapotban: kulon fiokok kulon keszuleken olvassak. -->
+<div class="ujd" id="ujdonsag" hidden role="dialog" aria-modal="true" aria-labelledby="ujdCim">
+  <div class="ujd-box">
+    <button class="sheet-close" id="ujdX" type="button" aria-label="Bezarom">
+      <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <span class="suni-slot ujd-suni" data-suni="happy"></span>
+    <h2 class="ujd-cim" id="ujdCim">Mi újság a Sünaplóban?</h2>
+    <p class="ujd-sub">Ezek kerültek bele az utóbbi napokban.</p>
+    <ul class="ujd-ul">
+      <li><b>Professzor Süni</b>Mondd el vagy fényképezd le, mit ettél, és megbecsüli a tápértékét. A grammokat utána át tudod írni.</li>
+      <li><b>Előkészítem későbbre</b>Ami még nem most kerül a naplóba, a Ma képernyő tetején vár, és egy koppintással lehet naplózni. A Professzor becslését is így tudod félretenni.</li>
+      <li><b>Vonalkód-olvasó</b>Pontosabban olvassa a kódot, és a saját, elmentett ételeidet is megtalálja a doboz kódja alapján.</li>
+      <li><b>Több étel az adatbázisban</b>Boltban kapható termékekkel bővült, így ritkábban jön ismeretlen kód.</li>
+      <li><b>Napi köszöntő</b>Megnyitáskor Bogáncs köszönt, a napszaknak és a sorozatodnak megfelelően.</li>
+      <li><b>Utóbbi szűrő</b>A naplózásnál azokat az ételeket hozza elő, amiket legutóbb naplóztál.</li>
+      <li><b>Ami ma még belefér</b>A maradék kalóriát közérthető példákban is mutatja.</li>
+    </ul>
+    <button class="btn3d btn-wide" id="ujdOk" type="button">Értem</button>
+  </div>
+</div>
+
 <template id="tpl-suni">
   <svg class="suni" viewBox="0 0 136 112" aria-hidden="true">
     <ellipse class="s-shadow" cx="72" cy="103" rx="44" ry="6"/>

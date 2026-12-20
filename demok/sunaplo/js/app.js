@@ -1205,7 +1205,7 @@
   var zxReader = null;
 
   /* HAROM HIBA EGYUTT ADOTT HAROM KULONBOZO KODOT UGYANARRA AZ UVEGRE (merve 2026-12-20,
-     Peti fotoja: natu farm by Natura Hill, a dobozon 5999884050773). (1) A formatum-listaban
+     a tulajdonos fotoja: natu farm by Natura Hill, a dobozon 5999884050773). (1) A formatum-listaban
      ott allt a `code_128`, ami logisztikai jelkep, nem fogyasztoi termekkod, es nincs olyan
      hossz- vagy ellenorzo-szabalya, ami egy IVES felulet torzitott savjaibol szuletett
      reszleges olvasatot kizarna. (2) A kod az ELSO talalatra elment a keresesbe, egyetlen
@@ -1289,7 +1289,7 @@
   }
 
   /* A SAJAT TETEL MEGELOZ MINDENT, es eddig egyaltalan NEM szerepelt ebben a lancban
-     (merve 2026-12-20 18:0x, Peti jelzese msg 2060). A mentes helyesen eltette a kodot
+     (merve 2026-12-20 18:0x, a tulajdonos jelzese). A mentes helyesen eltette a kodot
      (`f.code = code`), a beolvasas viszont csak a letoltott csomagot es az elo OFF-ot
      kerdezte meg, tehat egy sajat kezzel felvitt termek SOHA nem kerult elo ujra: a
      masodik beolvasas ugyanazt az "ismeretlen" lapot adta, es a felhasznalo ugyanazt a
@@ -2439,6 +2439,48 @@
     return 'happy';
   }
 
+  /* ---------------- egyszeri ujdonsag-ablak ----------------
+     A "mar lattam" jel keszulekenkent all es NEM a szinkronizalt allapotban:
+     ket ember ket keszuleken hasznalja, es az egyikuk olvasottsaga nem mondhat
+     semmit a masikerol. A verzio-sztring donti el, mi szamit ujnak -- ha kesobb
+     ujabb lista jon, eleg ezt atirni, es mindenki egyszer ujra latja. */
+  var UJD_KULCS = 'sunaplo.ujdonsag';
+  var UJD_VERZIO = '2026-12-20';
+
+  function ujdonsagLatta() {
+    try { return localStorage.getItem(UJD_KULCS) === UJD_VERZIO; }
+    catch (e) { return true; }   /* ha nem tudjuk megjegyezni, ne nyaggassuk minden inditaskor */
+  }
+
+  function ujdonsagMutat() {
+    var el = $('ujdonsag');
+    if (!el || el.dataset.futott) { return; }
+    /* A kapu folott sosem: ott meg nincs fiok, es az ablak eltakarna a belepest. */
+    var kapu = $('gate');
+    if (kapu && !kapu.hidden && kapu.offsetParent !== null) { return; }
+    if (ujdonsagLatta()) { return; }
+    el.dataset.futott = '1';
+    el.hidden = false;
+
+    var zarva = false;
+    function zar() {
+      if (zarva) { return; }
+      zarva = true;
+      /* A jelet a BEZARASKOR irjuk, nem a megnyitaskor: ha az ablak kozben
+         valamiert nem jelent meg (osszeomlas, ujratoltes), maradjon esedekes. */
+      try { localStorage.setItem(UJD_KULCS, UJD_VERZIO); } catch (e) { /* private mode */ }
+      el.hidden = true;
+      document.removeEventListener('keydown', esc);
+    }
+    function esc(ev) { if (ev.key === 'Escape') { zar(); } }
+
+    $('ujdOk').addEventListener('click', zar);
+    $('ujdX').addEventListener('click', zar);
+    document.addEventListener('keydown', esc);
+    /* A hatterre kattintas szandekosan NEM zar: egy egyszer megjeleno lista
+       konnyen eltunne egy felrekoppintastol, es nincs honnan visszahozni. */
+  }
+
   function koszontoMutat() {
     var el = $('koszonto');
     if (!el || el.dataset.futott) { return; }
@@ -2446,7 +2488,10 @@
     var kapu = $('gate');
     if (kapu && !kapu.hidden && kapu.offsetParent !== null) { return; }
     var ma = dayKey(0);
-    if (state.koszontve === ma) { return; }
+    /* Ha ma mar koszontunk, a koszonto nem fut -- az ujdonsag-ablak viszont onalló
+       dolog, ezert a lancot itt is tovabb kell vinni, kulonben a nap masodik
+       inditasakor sosem jelenne meg. */
+    if (state.koszontve === ma) { ujdonsagMutat(); return; }
     state.koszontve = ma;
     save();
     el.dataset.futott = '1';
@@ -2461,7 +2506,11 @@
       if (zarva) { return; }
       zarva = true;
       el.classList.add('is-megy');
-      setTimeout(function () { el.hidden = true; el.classList.remove('is-megy'); }, 360);
+      setTimeout(function () {
+        el.hidden = true;
+        el.classList.remove('is-megy');
+        ujdonsagMutat();
+      }, 360);
       document.removeEventListener('keydown', gomb);
     }
     function gomb() { zar(); }
