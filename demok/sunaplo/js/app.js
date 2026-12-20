@@ -1184,6 +1184,57 @@
 
   var zxReader = null;
 
+  /* HAROM HIBA EGYUTT ADOTT HAROM KULONBOZO KODOT UGYANARRA AZ UVEGRE (merve 2026-12-20,
+     Peti fotoja: natu farm by Natura Hill, a dobozon 5999884050773). (1) A formatum-listaban
+     ott allt a `code_128`, ami logisztikai jelkep, nem fogyasztoi termekkod, es nincs olyan
+     hossz- vagy ellenorzo-szabalya, ami egy IVES felulet torzitott savjaibol szuletett
+     reszleges olvasatot kizarna. (2) A kod az ELSO talalatra elment a keresesbe, egyetlen
+     kepkockabol, szavazas nelkul. (3) Az egyetlen szuro a `c.length >= 6` volt, ES elotte egy
+     `replace(/\D/g,'')`, ami a szemetbol is szamsort gyartott. Harom hiba, egy tunet.
+     Javitva: csak fogyasztoi formatumok, sajat ellenorzo szamjegy, es KET egyezo olvasat. */
+  var scanJelolt = '', scanDb = 0;
+
+  /* EAN-13, EAN-8 es UPC-A ugyanazt a mod-10-et hasznalja: jobbrol balra, az ellenorzo
+     szamjegyet kihagyva, 3-1-3-1... sulyozassal. */
+  function ellenorzoOk(c) {
+    var osszeg = 0, s = 3;
+    for (var i = c.length - 2; i >= 0; i--) { osszeg += parseInt(c.charAt(i), 10) * s; s = 4 - s; }
+    return (osszeg + parseInt(c.charAt(c.length - 1), 10)) % 10 === 0;
+  }
+
+  /* A UPC-E nyolc szamjegye egy osszenyomott UPC-A: az ellenorzo szamjegy a KITERJESZTETT
+     alakra vonatkozik, tehat nyolc jegyen merve hibasnak latszana egy hibatlan kod is. */
+  function upceKiterjeszt(c) {
+    if (c.length !== 8 || (c.charAt(0) !== '0' && c.charAt(0) !== '1')) { return ''; }
+    var r = c.charAt(0), d = c.slice(1, 7), u = c.charAt(6), v = c.charAt(7);
+    if (u === '0' || u === '1' || u === '2') { return r + d.slice(0, 2) + u + '0000' + d.slice(2, 5) + v; }
+    if (u === '3') { return r + d.slice(0, 3) + '00000' + d.slice(3, 5) + v; }
+    if (u === '4') { return r + d.slice(0, 4) + '00000' + d.charAt(4) + v; }
+    return r + d.slice(0, 5) + '0000' + u + v;
+  }
+
+  /* Ures sztringet ad, ha a kod nem ervenyes -- a hivo ilyenkor TOVABB olvas, nem keres ra. */
+  function kodErvenyes(nyers) {
+    var c = (nyers || '').replace(/\s/g, '');
+    if (!/^[0-9]+$/.test(c)) { return ''; }
+    if (c.length === 13 || c.length === 12) { return ellenorzoOk(c) ? c : ''; }
+    if (c.length === 8) {
+      if (ellenorzoOk(c)) { return c; }
+      var a = upceKiterjeszt(c);
+      return (a && ellenorzoOk(a)) ? a : '';
+    }
+    return '';
+  }
+
+  /* Ket EGYMAS UTANI egyezo, ervenyes olvasat kell. Egy torzult sav veletlenul atmehet az
+     ellenorzo szamjegyen, de hogy ketszer UGYANAZT a hibas kodot adja, az mar nem veletlen. */
+  function kodSzavazat(nyers) {
+    var c = kodErvenyes(nyers);
+    if (!c) { scanJelolt = ''; scanDb = 0; return ''; }
+    if (c === scanJelolt) { scanDb++; } else { scanJelolt = c; scanDb = 1; }
+    return scanDb >= 2 ? c : '';
+  }
+
   function scanLeallit() {
     scanStop = true;
     if (zxReader) {
@@ -1251,6 +1302,7 @@
 
   function openScanSheet() {
     scanStop = false;
+    scanJelolt = ''; scanDb = 0;
     openSheet(
       '<h3>Vonalkód</h3>' +
       '<p class="sheet-sub">Tartsd a kamera elé a termék vonalkódját. Ha nem akar összejönni, ' +
@@ -1267,6 +1319,8 @@
     $('scanManualGo').addEventListener('click', function () {
       var c = ($('scanManual').value || '').replace(/\D/g, '');
       if (c.length < 6) { toast('Nyolc-tizenhárom számjegy kell.'); return; }
+      /* Jelez, de NEM zar ki: lehet olyan kod, amit nem ismerunk fel helyesnek. */
+      if (!kodErvenyes(c)) { toast('Az ellenőrző számjegy nem stimmel, de rákeresek.'); }
       kodFeldolgoz(c);
     });
 
@@ -1304,7 +1358,7 @@
     var detector;
     try {
       detector = new window.BarcodeDetector({
-        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128']
+        formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
       });
     } catch (e) {
       scanUzenet('A vonalkód-olvasó nem indult el. Írd be a kódot kézzel.');
@@ -1325,8 +1379,8 @@
         detector.detect(video).then(function (kodok) {
           if (scanStop) { return; }
           if (kodok && kodok.length) {
-            var c = (kodok[0].rawValue || '').replace(/\D/g, '');
-            if (c.length >= 6) { kodFeldolgoz(c); return; }
+            var c = kodSzavazat(kodok[0].rawValue || '');
+            if (c) { scanUzenet('Beolvasva: ' + c); kodFeldolgoz(c); return; }
           }
           setTimeout(fut, 220);
         }).catch(function () {
@@ -1345,7 +1399,15 @@
 
   function zxingInditas(video) {
     try {
-      zxReader = new window.ZXing.BrowserMultiFormatReader();
+      /* Ugyanaz a korlat, mint a BarcodeDetectornal: a ZXing alapbol MINDEN formatumot
+         probal, a Code 128-at is, es eppen az adta a hamis olvasatokat az ives dobozon. */
+      var Z = window.ZXing, hints = null;
+      if (Z.DecodeHintType && Z.BarcodeFormat && typeof Map === 'function') {
+        hints = new Map();
+        hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,
+          [Z.BarcodeFormat.EAN_13, Z.BarcodeFormat.EAN_8, Z.BarcodeFormat.UPC_A, Z.BarcodeFormat.UPC_E]);
+      }
+      zxReader = new Z.BrowserMultiFormatReader(hints);
     } catch (e) {
       scanUzenet('Az olvasó nem indult el. Írd be a kódot kézzel.');
       video.parentNode.hidden = true;
@@ -1357,8 +1419,8 @@
       video,
       function (eredmeny, hiba) {
         if (scanStop || !eredmeny) { return; }
-        var c = (eredmeny.getText ? eredmeny.getText() : '').replace(/\D/g, '');
-        if (c.length >= 6) { kodFeldolgoz(c); }
+        var c = kodSzavazat(eredmeny.getText ? eredmeny.getText() : '');
+        if (c) { scanUzenet('Beolvasva: ' + c); kodFeldolgoz(c); }
       }
     ).catch(function (e) {
       var ok = (e && e.name === 'NotAllowedError')
