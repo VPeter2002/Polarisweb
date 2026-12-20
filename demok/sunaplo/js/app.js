@@ -1068,6 +1068,7 @@
       sorok +
       mealPick +
       '<button class="btn3d btn-wide" id="profAdd" type="button">Beírom a naplóba</button>' +
+      '<button class="btn-ghost btn-wide" id="profLater" type="button">Előkészítem későbbre</button>' +
       '<p class="prof-ertes">' + ertes + '</p>' +
       '</div>';
 
@@ -1122,6 +1123,25 @@
     $('profAdd').addEventListener('click', function () {
       var sel = out.querySelector('[data-meal].is-on');
       commitTobb(r.tetelek, sel ? sel.dataset.meal : MEALS[guessMeal()].id);
+    });
+
+    /* Ugyanaz a piszkozat, mint a sima hozzaadas "Elokeszitem kesobbre" gombja: a KESZ
+       tetelek mennek el, nem a becsles leirasa, tehat a szamok pontosan azok maradnak,
+       amiket a Professzor kiirt es te esetleg atirtal a sorokon. Egy becslesbol tobb
+       tetel is lehet, ezert mindegyik kulon piszkozat-sor lesz, ugyanazzal az etkezessel. */
+    $('profLater').addEventListener('click', function () {
+      var sel = out.querySelector('[data-meal].is-on');
+      var meal = sel ? sel.dataset.meal : MEALS[guessMeal()].id;
+      if (!state.drafts) { state.drafts = []; }
+      r.tetelek.forEach(function (t) {
+        state.drafts.push(makeEntry(t.food, t.g, meal));
+      });
+      pendingMeal = null;
+      save();
+      closeSheet();
+      renderAll();
+      goScreen('ma');
+      toast('Előkészítve. A Ma képernyőn egy koppintás naplózni.');
     });
   }
 
