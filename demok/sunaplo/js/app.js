@@ -621,6 +621,10 @@
   /* ---------------- render: Naplozas ---------------- */
   var curFilter = 'all';
   var pendingMeal = null;
+  /* keresoszo -> elo OFF talalatok. undefined = meg nem kerdeztuk, null = fut,
+     tomb = megvan (akar ures). Igy egy keresoszora egyszer megy halozat. */
+  var eloKeresve = {};
+  var ELO_KERES_ALATT = 8;
 
   function renderFoodList() {
     var q = ($('searchInput').value || '').trim().toLowerCase();
@@ -659,6 +663,22 @@
           OFF.keres(q, 40).forEach(function (f) {
             if (!megvan[f.code]) { list.push(f); }
           });
+          /* A letoltott csomag 9280 magyar termeket ismer, az Open Food Facts
+             milliokat. Ha a helyi talalat keves, egyszer rakerdezunk elesben is
+             -- de csak akkor, kulonben minden leutesre halozatot kernenk. */
+          if (list.length < ELO_KERES_ALATT && q.length >= 3 && eloKeresve[q] === undefined) {
+            eloKeresve[q] = null;
+            OFF.eloKeres(q, 15).then(function (tal) {
+              eloKeresve[q] = tal;
+              if (tal.length && ($('searchInput').value || '').trim().toLowerCase() === q) {
+                renderFoodList();
+              }
+            });
+          } else if (eloKeresve[q]) {
+            eloKeresve[q].forEach(function (f) {
+              if (!megvan[f.code]) { megvan[f.code] = 1; list.push(f); }
+            });
+          }
         }
       }
     }
@@ -682,6 +702,8 @@
         (f.recept ? '<span class="fl-tag">recept</span>' : '') +
         (f.code ? '<span class="fl-tag">kód</span>' : '') +
         (f.src === 'usda' ? '<span class="fl-tag">alapanyag</span>' : '') +
+        (window.ELLENORZES && ELLENORZES.ellenoriz(f) ? '<span class="fl-tag fl-gyanus" title="' +
+          ELLENORZES.uzenet(ELLENORZES.ellenoriz(f)).replace(/"/g, '&quot;') + '">ellenőrizd</span>' : '') +
         '<span class="fl-kcal">' + Math.round(f.kcal * (f.serving ? f.serving.g : 100) / 100) + '<small>' + (f.serving ? 'kcal / adag' : 'kcal / 100 g') + '</small></span>' +
         (sajatE ? '<button class="fl-del" type="button" aria-label="Torles" title="Torles"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 4h4M6 7l1 13h10l1-13M10 11v6M14 11v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>' : '');
       if (sajatE) {
@@ -690,12 +712,12 @@
            mar nem letezo etel lapja nyilna ki. */
         li.querySelector('.fl-del').addEventListener('click', function (ev) {
           ev.stopPropagation();
-          if (!window.confirm('Torlod ezt a sajat etelt? A korabbi naplobejegyzesek megmaradnak.')) { return; }
+          if (!window.confirm('Törlöd ezt a saját ételt? A korábbi naplóbejegyzések megmaradnak.')) { return; }
           state.own = state.own.filter(function (x) { return x.id !== f.id; });
           if (state.ownDeleted.indexOf(f.id) < 0) { state.ownDeleted.push(f.id); }
           save();
           renderFoodList();
-          toast('Torolve.');
+          toast('Törölve.');
         });
       }
       li.addEventListener('click', function () { openAddSheet(f); });
@@ -729,7 +751,8 @@
     openSheet(
       '<h3>' + food.name + '</h3>' +
       '<p class="sheet-sub">' + (food.brand ? food.brand + '  ·  ' : '') +
-      food.kcal + ' kcal / 100 g' + (food.code ? '  ·  demó vonalkód' : '') +
+      food.kcal + ' kcal / 100 g' +
+      (food.code ? (String(food.code).indexOf('DEMO-') === 0 ? '  ·  demó vonalkód' : '  ·  ' + food.code) : '') +
       (food.recept ? ('  ·  recept: ' + food.recept.tetelek.map(function (t) { return t.nev + ' ' + t.g + ' g'; }).join(', ') +
         '  ·  ' + food.recept.keszG + ' g / ' + food.recept.adag + ' adag') : '') + '</p>' +
       '<div class="qty-row">' +
@@ -741,6 +764,9 @@
         return '<button class="chip" data-g="' + p[1] + '" type="button">' + p[0] + '</button>';
       }).join('') + '</div>' +
       '<div class="nutri-row" id="nutriRow"></div>' +
+      (window.ELLENORZES && ELLENORZES.ellenoriz(food)
+        ? '<p class="own-ell">Figyelj rá: ' + ELLENORZES.uzenet(ELLENORZES.ellenoriz(food)) +
+          ' Naplózhatod így is, csak tudj róla.</p>' : '') +
       '<p class="field-lab">Melyik étkezéshez?</p>' +
       '<div class="meal-pick">' + MEALS.map(function (m, i) {
         var on = (pendingMeal ? m.id === pendingMeal : i === guessMeal());
@@ -1175,6 +1201,15 @@
     }
     scanUzenet('A kód (' + code + ') nincs a letöltött csomagban. Rákérdezek az Open Food Factsnél...');
     OFF.elo(code).then(function (f) {
+      /* Harom kimenet, nem ketto. A kozepso (az OFF ismeri a termeket, de a
+         taperteket meg senki nem toltotte fel) eddig ugyanide esett, mint a
+         teljesen ismeretlen kod, es a nevet is ujra be kellett irni. Merve
+         2026-12-20: a 5901359154954 (Peroni, 330 ml) pont ilyen. */
+      if (f && f.hianyos) {
+        openOwnSheet(code, f);
+        toast('Megvan a neve, a tápértéke nincs feltöltve.');
+        return;
+      }
       if (f) {
         state.scans++; save();
         openAddSheet(f);
@@ -1306,21 +1341,66 @@
     });
   }
 
-  function openOwnSheet(code) {
+  /* elozetes (opcionalis): { name, brand } -- az OFF ismeri a termeket, de a
+     tapertekét nem. Ilyenkor a nevet nem kell ujra beirni, es a Professzor
+     egy koppintassal megbecsuli a szamokat. A becsles NEM megy be magatol:
+     a mezokbe irja, te hagyod jova a Mentessel. */
+  function openOwnSheet(code, elozetes) {
+    var elozNev = (elozetes && elozetes.name) || '';
+    var elozMarka = (elozetes && elozetes.brand) || '';
     openSheet(
       '<h3>Saját étel</h3>' +
-      '<p class="sheet-sub">' + (code
-        ? 'Ezt a vonalkódot (' + code + ') senki nem vitte még fel. Add meg 100 grammra, és onnantól a tiéd marad.'
-        : 'Amit itthon főzöl. Add meg 100 grammra, és onnantól egy koppintás lesz.') + '</p>' +
-      '<label class="field"><span class="field-lab">Név</span><input class="inp" id="ownName" type="text" placeholder="Nagyi rakott krumplija"></label>' +
+      '<p class="sheet-sub">' + (elozNev
+        ? 'Az Open Food Facts ismeri ezt a terméket (' + elozNev + (elozMarka ? ', ' + elozMarka : '') +
+          '), de a tápértékét még senki nem töltötte fel. Írd be a dobozról, vagy kérd meg a Professzort, hogy becsülje meg.'
+        : (code
+          ? 'Ezt a vonalkódot (' + code + ') senki nem vitte még fel. Add meg 100 grammra, és onnantól a tiéd marad.'
+          : 'Amit itthon főzöl. Add meg 100 grammra, és onnantól egy koppintás lesz.')) + '</p>' +
+      '<label class="field"><span class="field-lab">Név</span><input class="inp" id="ownName" type="text" placeholder="Nagyi rakott krumplija" value="' +
+        elozNev.replace(/"/g, '&quot;') + '"></label>' +
       '<div class="field-row" style="margin-top:12px">' +
       '<label class="field"><span class="field-lab">kcal</span><input class="inp" id="ownK" type="number" min="0" max="900"></label>' +
       '<label class="field"><span class="field-lab">fehérje g</span><input class="inp" id="ownP" type="number" min="0" max="100"></label>' +
       '<label class="field"><span class="field-lab">szénhidrát g</span><input class="inp" id="ownC" type="number" min="0" max="100"></label>' +
       '</div>' +
       '<label class="field" style="margin-top:12px"><span class="field-lab">zsír g</span><input class="inp" id="ownF" type="number" min="0" max="100"></label>' +
+      '<p class="own-ell" id="ownEll" hidden></p>' +
+      (elozNev ? '<button class="btn-ghost btn-wide" id="ownBecsul" type="button">Megbecsüli a Professzor</button>' : '') +
       '<button class="btn3d btn-wide" id="ownSave" type="button">Mentés</button>'
     );
+
+    /* A becsult szamok a mezokbe kerulnek, nem a naploba: a mentes a te gombod. */
+    if (elozNev && $('ownBecsul')) {
+      $('ownBecsul').addEventListener('click', function () {
+        var gomb = this;
+        gomb.disabled = true;
+        gomb.textContent = 'Gondolkodik...';
+        var kerdes = '100 g ' + elozNev + (elozMarka ? ' (' + elozMarka + ')' : '');
+        AI.becsul(kerdes, { tapertek: tablaKereso, nev: nevKereso }).then(function (r) {
+          gomb.disabled = false;
+          gomb.textContent = 'Megbecsüli a Professzor';
+          var t = r && !r.hiba && r.tetelek && r.tetelek[0];
+          var alap = t && t.food;
+          if (!alap) {
+            ownEllenorzes('A Professzor ezt nem tudta megbecsülni. Írd be a dobozról.');
+            return;
+          }
+          $('ownK').value = Math.round(alap.kcal);
+          $('ownP').value = alap.p;
+          $('ownC').value = alap.c;
+          $('ownF').value = alap.f;
+          ownEllenorzes('Ez a Professzor becslése 100 grammra, nem mért adat. Nézd át, és ha a dobozon más áll, írd át.');
+        });
+      });
+    }
+
+    function ownEllenorzes(szoveg) {
+      var el = $('ownEll');
+      if (!el) { return; }
+      el.textContent = szoveg || '';
+      el.hidden = !szoveg;
+    }
+
     $('ownSave').addEventListener('click', function () {
       var name = ($('ownName').value || '').trim();
       if (!name) { toast('A névvel kezdd.'); return; }
@@ -1334,12 +1414,17 @@
         own: true
       };
       if (code) { f.code = code; }
+      /* Az ellenorzes SOSEM tartja vissza a tetelt, csak megjeloli. Egy elgepelt
+         tizedesjegy honapokig torzitana a napi osszeget, de egy blokkolo ablak
+         rosszabb: ott a helyes adat is elveszhet egy felreertett kerdes miatt. */
+      var baj = window.ELLENORZES ? ELLENORZES.ellenoriz(f) : null;
+      if (baj) { f.gyanus = ELLENORZES.uzenet(baj); }
       state.own.push(f);
       checkBadges();
       save();
       closeSheet();
       renderFoodList();
-      toast('Mentve. Megtalálod a Sajátok között.');
+      toast(baj ? 'Mentve, de a számok nem jönnek ki. Nézd át.' : 'Mentve. Megtalálod a Sajátok között.');
     });
   }
 
@@ -2185,7 +2270,7 @@
     });
     $('goLogBtn').addEventListener('click', function () { goScreen('naplo'); });
     $('scanBtn').addEventListener('click', openScanSheet);
-    $('ownBtn').addEventListener('click', openOwnSheet);
+    $('ownBtn').addEventListener('click', function () { openOwnSheet(); });
     $('rcpBtn').addEventListener('click', openReceptSheet);
     $('profBtn').addEventListener('click', openProfSheet);
     $('searchInput').addEventListener('input', renderFoodList);
