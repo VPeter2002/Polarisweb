@@ -1268,9 +1268,31 @@
     if (el) { el.innerHTML = html; }
   }
 
-  /* A talalt kod utja: helyi csomag -> elo OFF lekerdezes -> kezi felvitel. */
+  /* A SAJAT TETEL MEGELOZ MINDENT, es eddig egyaltalan NEM szerepelt ebben a lancban
+     (merve 2026-12-20 18:0x, Peti jelzese msg 2060). A mentes helyesen eltette a kodot
+     (`f.code = code`), a beolvasas viszont csak a letoltott csomagot es az elo OFF-ot
+     kerdezte meg, tehat egy sajat kezzel felvitt termek SOHA nem kerult elo ujra: a
+     masodik beolvasas ugyanazt az "ismeretlen" lapot adta, es a felhasznalo ugyanazt a
+     terméket vette fel masodszor. A sajat adat ket okbol is elol van: o irta be a dobozrol
+     (tehat pontosabb, mint egy hianyos kozosségi sor), es halozat nelkul is megvan. */
+  function sajatKod(code) {
+    var c = String(code), lista = state.own || [];
+    for (var i = lista.length - 1; i >= 0; i--) {
+      if (String(lista[i].code || '') === c) { return lista[i]; }
+    }
+    return null;
+  }
+
+  /* A talalt kod utja: sajat tetel -> helyi csomag -> elo OFF lekerdezes -> kezi felvitel. */
   function kodFeldolgoz(code) {
     scanLeallit();
+    var sajat = sajatKod(code);
+    if (sajat) {
+      state.scans++; save();
+      openAddSheet(sajat);
+      toast('Megvan, a sajátjaid közül: ' + sajat.name);
+      return;
+    }
     var helyi = OFF.kod(code);
     if (helyi) {
       state.scans++; save();
