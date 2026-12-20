@@ -228,6 +228,27 @@
   }
   function round1(n) { return Math.round(n * 10) / 10; }
 
+  /* Az "Utobbi" eddig a foodById-ra tamaszkodott, az viszont CSAK a demo-tablat es a
+     sajat eteleket ismeri (allFoods). Vagyis minden USDA-, OFF- es Professzor-tetel,
+     plusz minden kesobb torolt sajat etel, NEMAN kiesett a listabol -- pont azok, amiket
+     a leggyakrabban naplozunk kereses utan. Merve 2026-12-20: egy epp most naplozott OFF
+     termek nem jelent meg benne. A bejegyzes viszont denormalizalva tarolja a nevet es a
+     taperteket az adott grammra, tehat a tetel visszaallithato: a 100 grammos ertek a
+     tarolt szam osztva a gramm szazadaval. */
+  function etelBejegyzesbol(e) {
+    if (!e || !e.name || !(e.grams > 0)) { return null; }
+    var k = e.grams / 100;
+    return {
+      id: e.foodId || ('napl' + (e.eid || '')),
+      name: e.name,
+      kcal: Math.round((e.kcal || 0) / k),
+      p: round1((e.p || 0) / k),
+      c: round1((e.c || 0) / k),
+      f: round1((e.f || 0) / k),
+      src: 'naplo'
+    };
+  }
+
   function makeEntry(food, grams, meal) {
     var k = grams / 100;
     return {
@@ -637,7 +658,14 @@
       var seen = {}, out = [];
       Object.keys(state.days).sort().reverse().forEach(function (k) {
         state.days[k].entries.slice().reverse().forEach(function (e) {
-          if (!seen[e.foodId]) { seen[e.foodId] = 1; var f = foodById(e.foodId); if (f) { out.push(f); } }
+          /* AZONOSSAG NEVRE, NEM AZONOSITORA. A Professzor minden becslesnel uj
+             id-t gyart ('ai' + ido), tehat ugyanaz az etel ketszer naplozva ket
+             kulon sorkent jonne vissza. Amit a felhasznalo lat, az a nev. */
+          var kulcs = (e.name || '').toLowerCase();
+          if (!kulcs || seen[kulcs]) { return; }
+          seen[kulcs] = 1;
+          var f = foodById(e.foodId) || etelBejegyzesbol(e);
+          if (f) { out.push(f); }
         });
       });
       list = out.slice(0, 20);
@@ -2167,6 +2195,10 @@
     renderProfil();
     fiokKiir();
     toast(uj ? ('Kész, ' + pr.nev + '. Innentől együtt eszünk.') : 'Mentve.');
+    /* Friss belepes: a kapu most zarodott be, tehat ez az elso pillanat, amikor
+       a koszonto nem takar el semmit. Szerkesztesnel (uj === false) nem fut, mert
+       a napi egyszeri szabalyt egy profil-modositas nem irja felul. */
+    if (uj) { setTimeout(koszontoMutat, 260); }
   }
 
   /* ---------------- fiok a Profil kepernyon ---------------- */
@@ -2247,6 +2279,93 @@
     r.classList.toggle('van-tovabb', tovabb);
   }
 
+  /* ---------------- koszonto ----------------
+     Napi ELSO megnyitaskor fut le, utana aznap tobbet nem. Egy naplozo appot
+     naponta otszor is megnyit az ember: egy koszonto, ami mindig eljatszik, par
+     nap alatt bosszantova valik, es onnantol nem elmeny, hanem kesleltetes.
+     Ezert napi egyszer, 2,4 masodperc, es barhol koppintva azonnal kihagyhato. */
+  var KO_IDO = 2400;
+
+  function koszontoCim() {
+    var h = new Date().getHours();
+    var nev = (state.profile && state.profile.nev || '').trim().split(/\s+/)[0];
+    var ko = h < 5 ? 'Jó éjt' : h < 10 ? 'Jó reggelt' : h < 18 ? 'Szia' : 'Jó estét';
+    return nev ? ko + ', ' + nev + '.' : ko + '.';
+  }
+
+  /* A biztato mondat nem veletlen: az ELSO illeszkedo allapot nyer, a sorrend
+     pedig a fontossag. Egy ures nap biztatast kap, egy futo sorozat elismerest,
+     es a tegnapi jo nap kulon emlitest -- kulonben a dicseret mindig ugyanarra
+     a dologra vonatkozna, es par nap alatt elveszitene az erteket. */
+  function koszontoSor() {
+    var sn = AUTH.avatarById(state.profile && state.profile.avatar).nev;
+    var s7 = streak();
+    var ma = dayTotals(dayKey(0));
+    var tegnap = dayTotals(dayKey(-1));
+    var h = new Date().getHours();
+    var cel = state.goals.kcal;
+    if (!Object.keys(state.days).length) {
+      return sn + ' vagyok, és mostantól én számolok helyetted.';
+    }
+    if (ma.count > 0) {
+      return 'Ma már ' + ma.count + ' tétel van a naplóban. Jó ütemben vagy.';
+    }
+    if (s7 >= 7) {
+      return s7 + ' napja minden nap beírtad. Ezt már szokásnak hívják.';
+    }
+    if (s7 >= 2) {
+      return s7 + ' napos sorozatban vagy. Ma is tartsd meg.';
+    }
+    if (tegnap.count > 0 && tegnap.kcal <= cel && tegnap.kcal >= cel * 0.7) {
+      return 'Tegnap pont a kereten belül maradtál. Ma is menni fog.';
+    }
+    if (tegnap.count > 0) {
+      return 'Tegnap megvolt a naplózás. Kezdjük a mait is.';
+    }
+    if (h >= 18) {
+      return 'Még nincs késő beírni, amit ma ettél.';
+    }
+    return 'Üres a mai lap. Az első bejegyzés a legnehezebb.';
+  }
+
+  function koszontoHangulat() {
+    var s7 = streak();
+    if (s7 >= 7) { return 'cheer'; }
+    if (!Object.keys(state.days).length) { return 'cheer'; }
+    return 'happy';
+  }
+
+  function koszontoMutat() {
+    var el = $('koszonto');
+    if (!el || el.dataset.futott) { return; }
+    /* A kapu folott sosem: ott meg nincs fiok, es a koszonto eltakarna a belepest. */
+    var kapu = $('gate');
+    if (kapu && !kapu.hidden && kapu.offsetParent !== null) { return; }
+    var ma = dayKey(0);
+    if (state.koszontve === ma) { return; }
+    state.koszontve = ma;
+    save();
+    el.dataset.futott = '1';
+
+    setSuniMood($('koSuni'), koszontoHangulat());
+    $('koCim').textContent = koszontoCim();
+    $('koSor').textContent = koszontoSor();
+    el.hidden = false;
+
+    var zarva = false;
+    function zar() {
+      if (zarva) { return; }
+      zarva = true;
+      el.classList.add('is-megy');
+      setTimeout(function () { el.hidden = true; el.classList.remove('is-megy'); }, 360);
+      document.removeEventListener('keydown', gomb);
+    }
+    function gomb() { zar(); }
+    el.addEventListener('click', zar);
+    document.addEventListener('keydown', gomb);
+    setTimeout(zar, KO_IDO);
+  }
+
   function init() {
     load();
     settleQuests();
@@ -2261,6 +2380,8 @@
 
     if (!state.profile) {
       AUTH.indit({ kesz: profilMentes });
+    } else {
+      koszontoMutat();
     }
     fiokBekot();
     fiokKiir();

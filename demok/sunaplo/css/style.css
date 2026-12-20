@@ -873,3 +873,73 @@ body.gate-open{overflow:hidden;}
   background:var(--amber-soft); border:1px solid rgba(0,0,0,.07);
   border-radius:10px; padding:9px 11px;
 }
+
+/* ==========================================================================
+   Koszonto (napi elso megnyitas)
+   Napi EGYSZER fut le, 2,4 masodperc, barhol koppintva azonnal kihagyhato.
+   A csokkentett mozgast a fenti globalis szabaly intezi: ott minden animacio
+   kiesik, a koszonto megjelenik es ugyanugy eltunik, csak ugras nelkul.
+   ========================================================================== */
+.koszonto{
+  position:fixed;inset:0;z-index:70;
+  display:flex;align-items:center;justify-content:center;
+  background:var(--paper);
+  animation:ko-be .22s ease-out both;
+  cursor:pointer;-webkit-tap-highlight-color:transparent;
+}
+.koszonto.is-megy{animation:ko-ki .34s ease-in both;pointer-events:none;}
+@keyframes ko-be{from{opacity:0}to{opacity:1}}
+@keyframes ko-ki{from{opacity:1;transform:scale(1)}to{opacity:0;transform:scale(1.03)}}
+
+.ko-box{
+  width:min(340px,86vw);text-align:center;padding:0 6px;
+  display:flex;flex-direction:column;align-items:center;gap:2px;
+}
+.ko-suni{width:168px;animation:ko-suni-erkezik .62s cubic-bezier(.22,1.4,.4,1) both;}
+.ko-suni .suni{animation:ko-ring 2.6s ease-in-out .62s infinite;}
+@keyframes ko-suni-erkezik{
+  from{opacity:0;transform:translateY(30px) scale(.84);}
+  to{opacity:1;transform:none;}
+}
+/* Finom ringas, nem ugralas: a sunit nezni kell, nem elviselni. */
+@keyframes ko-ring{
+  0%,100%{transform:translateY(0) rotate(0);}
+  50%{transform:translateY(-5px) rotate(-1.2deg);}
+}
+/* A tuskek egy utemmel a test utan pattannak ki. */
+.ko-suni .s-spikes{
+  transform-box:fill-box;transform-origin:50% 100%;
+  animation:ko-tuske .5s cubic-bezier(.2,1.6,.4,1) .2s both;
+}
+@keyframes ko-tuske{
+  from{transform:scaleY(.55) scaleX(.9);}
+  60%{transform:scaleY(1.09) scaleX(1.02);}
+  to{transform:none;}
+}
+.ko-suni .a-leaf{
+  transform-box:fill-box;transform-origin:50% 100%;
+  animation:ko-level 3.1s ease-in-out .7s infinite;
+}
+@keyframes ko-level{
+  0%,100%{transform:rotate(-4deg);}
+  50%{transform:rotate(5deg);}
+}
+
+.ko-cim{
+  margin:14px 0 0;font-size:25px;line-height:1.2;letter-spacing:-.01em;
+  color:var(--ink);
+  animation:ko-sor-fel .46s cubic-bezier(.2,.9,.3,1) .34s both;
+}
+.ko-sor{
+  margin:9px 0 0;font-size:15.5px;line-height:1.5;color:var(--ink-soft);
+  animation:ko-sor-fel .46s cubic-bezier(.2,.9,.3,1) .5s both;
+}
+.ko-tovabb{
+  margin-top:22px;font-size:11px;letter-spacing:.11em;text-transform:uppercase;
+  font-weight:700;color:var(--ink-soft);opacity:.52;
+  animation:ko-sor-fel .5s ease-out 1.25s both;
+}
+@keyframes ko-sor-fel{
+  from{opacity:0;transform:translateY(9px);}
+  to{opacity:1;transform:none;}
+}
